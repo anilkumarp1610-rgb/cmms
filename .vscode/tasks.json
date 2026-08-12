@@ -1,0 +1,166 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "backend-install",
+			"type": "shell",
+			"command": "cd backend && npm install",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "check-node",
+			"type": "shell",
+			"command": "where.exe node; where.exe npm; node --version; npm --version",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-direct",
+			"type": "shell",
+			"command": "& \"C:\\Program Files\\nodejs\\node.exe\" \"C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js\" install",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-batch",
+			"type": "shell",
+			"command": "cmd /c \"cd /d D:\\AV Projects\\cmms\\backend && \"C:\\PROGRA~1\\nodejs\\node.exe\" \"C:\\PROGRA~1\\nodejs\\node_modules\\npm\\bin\\npm-cli.js\" install\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-bat",
+			"type": "shell",
+			"command": "cmd.exe /c \"D:\\AV Projects\\cmms\\backend\\install.bat\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-cmd",
+			"type": "shell",
+			"command": "cmd.exe /c \"D:\\AV Projects\\cmms\\backend\\install.cmd\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-powershell",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Set-Location 'D:\\AV Projects\\cmms\\backend'; & 'C:\\Program Files\\nodejs\\npm.cmd' install\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-final",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Set-Location 'D:\\AV Projects\\cmms\\backend'; & 'C:\\Program Files\\nodejs\\npm.cmd' install\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "pwd-backend",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Set-Location -LiteralPath 'D:\\AV Projects\\cmms\\backend'; Get-Location\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "verify-backend-path",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$p='D:\\AV Projects\\cmms\\backend'; Write-Host $p; Test-Path $p; Set-Location -LiteralPath $p; Get-Location\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-cmms-path",
+			"type": "shell",
+			"command": "cmd.exe /c \"C:\\cmms-install.cmd\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-cmms-path-2",
+			"type": "shell",
+			"command": "cmd.exe /c \"C:\\\\cmms-install.cmd\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "install-backend-cmms-path",
+			"type": "shell",
+			"command": "cmd.exe /d /s /c \"if not exist C:\\\\cmms mkdir C:\\\\cmms && if not exist C:\\\\cmms\\\\backend mkdir C:\\\\cmms\\\\backend && xcopy /E /I /Y \\\"D:\\\\AV Projects\\\\cmms\\\\backend\\\" \\\"C:\\\\cmms\\\\backend\\\" >nul && cd /d C:\\\\cmms\\\\backend && \\\"C:\\\\Program Files\\\\nodejs\\\\npm.cmd\\\" install --verbose\"",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-ps1",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\backend-install.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-ps1",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\backend-install.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-install-ps1",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\backend-install.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "frontend-install-ps1",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\frontend-install.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "frontend-install-lucide",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\frontend-install.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "frontend-install-lucide",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\frontend-install.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "frontend-install-tailwind",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\frontend-install.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "frontend-install-tailwind",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\frontend-install.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-start-ps1",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\backend-start.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "backend-start-ps1",
+			"type": "shell",
+			"command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\cmms\\backend-start.ps1",
+			"problemMatcher": [],
+			"group": "build"
+		}
+	]
+}
