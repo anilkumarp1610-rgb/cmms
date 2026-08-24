@@ -45,20 +45,39 @@ const FROM_JOIN = `
 `;
 
 router.get('/', async (req, res) => {
-  const { search } = req.query;
+  const { search, equipment_id } = req.query;
   try {
     const pool = await getPool();
     const request = pool.request();
-    let where = '';
+    const conditions = [];
     if (search) {
       request.input('search', sql.VarChar, `%${search}%`);
-      where = 'WHERE h.CheckList_Hrd_Name LIKE @search OR e.Equipment_Name LIKE @search';
+      conditions.push('(h.CheckList_Hrd_Name LIKE @search OR e.Equipment_Name LIKE @search)');
     }
+    if (equipment_id) {
+      request.input('equipment_id', sql.Int, equipment_id);
+      conditions.push('h.Equipment_Id = @equipment_id');
+    }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const result = await request.query(`SELECT TOP 300 ${SELECT_FIELDS} ${FROM_JOIN} ${where} ORDER BY h.CheckList_Hrd_Id DESC`);
     res.json(result.recordset);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to fetch checklists' });
+  }
+});
+
+// Checklist counts per equipment, for the Equipment Master grid-row badge. Must
+// come before /:id so "counts" isn't parsed as a checklist header id.
+router.get('/counts', async (req, res) => {
+  try {
+    const pool = await getPool();
+    const result = await pool.request()
+      .query('SELECT Equipment_Id AS entity_id, COUNT(*) AS count FROM M_CMS_CheckListMaster_Header GROUP BY Equipment_Id');
+    res.json(result.recordset);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to fetch checklist counts' });
   }
 });
 

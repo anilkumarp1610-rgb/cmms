@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
-import { Plus, Trash2 } from 'lucide-react'
+import { KeyRound, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
+import { Pagination } from '../components/ui/pagination'
+import { usePagination } from '../hooks/usePagination'
 
-type Role = { id: number; name: string; status?: string }
+type Role = { id: number; name: string; status?: string; assigned_employees?: number }
 type RoleAccessRow = {
   menu_id: number
   menu_name: string
@@ -32,9 +34,12 @@ type EmployeeRole = {
 
 export default function SecurityPage() {
   const [roles, setRoles] = useState<Role[]>([])
-  const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null)
+  const [roleSearch, setRoleSearch] = useState('')
+  const [selectedRole, setSelectedRole] = useState<Role | null>(null)
+  const [permissionsOpen, setPermissionsOpen] = useState(false)
   const [roleAccess, setRoleAccess] = useState<RoleAccessRow[]>([])
   const [loadingMatrix, setLoadingMatrix] = useState(false)
+  const [newRoleDialogOpen, setNewRoleDialogOpen] = useState(false)
   const [newRoleName, setNewRoleName] = useState('')
 
   const [employees, setEmployees] = useState<Employee[]>([])
@@ -72,11 +77,12 @@ export default function SecurityPage() {
     loadSupportData()
   }, [])
 
-  const loadRoleAccess = async (roleId: number) => {
+  const openPermissions = async (role: Role) => {
+    setSelectedRole(role)
+    setPermissionsOpen(true)
     setLoadingMatrix(true)
-    setSelectedRoleId(roleId)
     try {
-      const res = await apiFetch(`/api/rbac/role-access/${roleId}`)
+      const res = await apiFetch(`/api/rbac/role-access/${role.id}`)
       setRoleAccess(await res.json())
     } finally {
       setLoadingMatrix(false)
@@ -84,10 +90,10 @@ export default function SecurityPage() {
   }
 
   const updateAccess = async (row: RoleAccessRow, changes: Partial<RoleAccessRow>) => {
-    if (!selectedRoleId) return
+    if (!selectedRole) return
     const updated = { ...row, ...changes }
     setRoleAccess((prev) => prev.map((r) => (r.menu_id === row.menu_id ? updated : r)))
-    await apiFetch(`/api/rbac/role-access/${selectedRoleId}/${row.menu_id}`, {
+    await apiFetch(`/api/rbac/role-access/${selectedRole.id}/${row.menu_id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -109,6 +115,7 @@ export default function SecurityPage() {
       body: JSON.stringify({ name: newRoleName, status: 'Active' }),
     })
     setNewRoleName('')
+    setNewRoleDialogOpen(false)
     loadRoles()
   }
 
@@ -154,79 +161,67 @@ export default function SecurityPage() {
     return acc
   }, {})
 
+  const filteredRoles = roles.filter((role) => {
+    if (!roleSearch) return true
+    return role.name.toLowerCase().includes(roleSearch.toLowerCase())
+  })
+
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(filteredRoles, 25)
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Security</h1>
-        <p className="text-sm text-slate-500">Manage roles, menu permissions, and which employees hold which roles.</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold">Security</h1>
+          <p className="text-sm text-slate-500">Manage roles, menu permissions, and which employees hold which roles.</p>
+        </div>
+        <button onClick={() => { setNewRoleName(''); setNewRoleDialogOpen(true) }} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+          <Plus size={16} />
+          New Role
+        </button>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Roles</h2>
-          <ul className="mb-4 space-y-1">
-            {roles.map((role) => (
-              <li key={role.id}>
-                <button
-                  onClick={() => loadRoleAccess(role.id)}
-                  className={`w-full rounded-lg px-3 py-2 text-left text-sm ${selectedRoleId === role.id ? 'bg-blue-600 text-white' : 'hover:bg-slate-100'}`}
-                >
-                  {role.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <form onSubmit={createRole} className="flex gap-2">
-            <input
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-              placeholder="New role name"
-              value={newRoleName}
-              onChange={(e) => setNewRoleName(e.target.value)}
-            />
-            <button type="submit" className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white">Add</button>
-          </form>
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 className="mb-3 text-lg font-semibold">Roles</h2>
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+          <Search size={16} className="text-slate-400" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search roles"
+            value={roleSearch}
+            onChange={(e) => setRoleSearch(e.target.value)}
+          />
         </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="mb-3 text-lg font-semibold">Menu Permissions</h2>
-          {!selectedRoleId ? (
-            <p className="text-sm text-slate-500">Select a role to edit its menu permissions.</p>
-          ) : loadingMatrix ? (
-            <p className="text-sm text-slate-500">Loading...</p>
-          ) : (
-            <div className="max-h-[60vh] space-y-4 overflow-y-auto">
-              {Object.entries(groupedAccess).map(([moduleName, rows]) => (
-                <div key={moduleName}>
-                  <h3 className="mb-1 text-sm font-semibold text-slate-600">{moduleName}</h3>
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="text-left text-xs text-slate-400">
-                        <th className="py-1">Menu</th>
-                        <th className="w-12 text-center">Edit</th>
-                        <th className="w-12 text-center">Insert</th>
-                        <th className="w-12 text-center">Delete</th>
-                        <th className="w-12 text-center">All</th>
-                        <th className="w-14 text-center">Active</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((row) => (
-                        <tr key={row.menu_id} className="border-t border-slate-100">
-                          <td className="py-1.5">{row.menu_name}</td>
-                          <td className="text-center"><input type="checkbox" checked={Boolean(row.edit_access)} onChange={(e) => updateAccess(row, { edit_access: e.target.checked ? 1 : 0 })} /></td>
-                          <td className="text-center"><input type="checkbox" checked={Boolean(row.insert_access)} onChange={(e) => updateAccess(row, { insert_access: e.target.checked ? 1 : 0 })} /></td>
-                          <td className="text-center"><input type="checkbox" checked={Boolean(row.delete_access)} onChange={(e) => updateAccess(row, { delete_access: e.target.checked ? 1 : 0 })} /></td>
-                          <td className="text-center"><input type="checkbox" checked={Boolean(row.all_access)} onChange={(e) => updateAccess(row, { all_access: e.target.checked ? 1 : 0 })} /></td>
-                          <td className="text-center"><input type="checkbox" checked={Boolean(row.active)} onChange={(e) => updateAccess(row, { active: e.target.checked ? 1 : 0 })} /></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-left text-slate-500">
+                <th className="px-3 py-2">Role Name</th>
+                <th className="px-3 py-2">Status</th>
+                <th className="px-3 py-2">Assigned Employees</th>
+                <th className="px-3 py-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pageItems.length ? pageItems.map((role) => (
+                <tr key={role.id} className="border-b border-slate-100">
+                  <td className="px-3 py-2 font-medium text-slate-900">{role.name}</td>
+                  <td className="px-3 py-2">{role.status || 'Active'}</td>
+                  <td className="px-3 py-2">{role.assigned_employees ?? 0}</td>
+                  <td className="px-3 py-2">
+                    <button onClick={() => openPermissions(role)} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                      <KeyRound size={13} />
+                      Permissions
+                    </button>
+                  </td>
+                </tr>
+              )) : (
+                <tr><td colSpan={4} className="px-3 py-4 text-slate-500">No roles found.</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -303,6 +298,74 @@ export default function SecurityPage() {
               <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">Assign</button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={newRoleDialogOpen} onOpenChange={setNewRoleDialogOpen}>
+        <DialogContent>
+          <form onSubmit={createRole}>
+            <DialogHeader>
+              <DialogTitle>New Role</DialogTitle>
+            </DialogHeader>
+            <input
+              required
+              autoFocus
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              placeholder="Role name"
+              value={newRoleName}
+              onChange={(e) => setNewRoleName(e.target.value)}
+            />
+            <DialogFooter>
+              <button type="button" onClick={() => setNewRoleDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>
+              <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">Create Role</button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={permissionsOpen} onOpenChange={setPermissionsOpen}>
+        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Menu Permissions — {selectedRole?.name}</DialogTitle>
+          </DialogHeader>
+          {loadingMatrix ? (
+            <p className="text-sm text-slate-500">Loading...</p>
+          ) : (
+            <div className="space-y-4">
+              {Object.entries(groupedAccess).map(([moduleName, rows]) => (
+                <div key={moduleName}>
+                  <h3 className="mb-1 text-sm font-semibold text-slate-600">{moduleName}</h3>
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-xs text-slate-400">
+                        <th className="py-1">Menu</th>
+                        <th className="w-12 text-center">Edit</th>
+                        <th className="w-12 text-center">Insert</th>
+                        <th className="w-12 text-center">Delete</th>
+                        <th className="w-12 text-center">All</th>
+                        <th className="w-14 text-center">Active</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={row.menu_id} className="border-t border-slate-100">
+                          <td className="py-1.5">{row.menu_name}</td>
+                          <td className="text-center"><input type="checkbox" checked={Boolean(row.edit_access)} onChange={(e) => updateAccess(row, { edit_access: e.target.checked ? 1 : 0 })} /></td>
+                          <td className="text-center"><input type="checkbox" checked={Boolean(row.insert_access)} onChange={(e) => updateAccess(row, { insert_access: e.target.checked ? 1 : 0 })} /></td>
+                          <td className="text-center"><input type="checkbox" checked={Boolean(row.delete_access)} onChange={(e) => updateAccess(row, { delete_access: e.target.checked ? 1 : 0 })} /></td>
+                          <td className="text-center"><input type="checkbox" checked={Boolean(row.all_access)} onChange={(e) => updateAccess(row, { all_access: e.target.checked ? 1 : 0 })} /></td>
+                          <td className="text-center"><input type="checkbox" checked={Boolean(row.active)} onChange={(e) => updateAccess(row, { active: e.target.checked ? 1 : 0 })} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+          )}
+          <DialogFooter>
+            <button type="button" onClick={() => setPermissionsOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Close</button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

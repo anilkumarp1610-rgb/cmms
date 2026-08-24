@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiFetch } from '../lib/api'
-import { Link } from 'react-router-dom'
-import { FileText, Filter, Pencil, Plus, Search, Settings, Trash2, UploadCloud } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { FileText, Filter, LayoutDashboard, ListChecks, Pencil, Plus, Search, Settings, Table2, UploadCloud, Wrench } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
 import DocumentManager, { isAcceptedDocumentFile } from '../components/DocumentManager'
+import SparesConfigManager from '../components/SparesConfigManager'
+import StatusSwitch from '../components/StatusSwitch'
+import EquipmentDashboard from '../components/EquipmentDashboard'
+import { useDocumentCounts } from '../hooks/useDocumentCounts'
+import { useCounts } from '../hooks/useCounts'
+import { useSortableData } from '../hooks/useSortableData'
+import SortableHeader from '../components/SortableHeader'
 
 type Cell = { id: number; cell_name?: string }
 type EquipmentType = { id: number; equipment_type_name?: string }
@@ -76,6 +83,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export default function EquipmentPage() {
+  const navigate = useNavigate()
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'grid'>('grid')
   const [equipment, setEquipment] = useState<Equipment[]>([])
   const [cells, setCells] = useState<Cell[]>([])
   const [types, setTypes] = useState<EquipmentType[]>([])
@@ -93,6 +102,7 @@ export default function EquipmentPage() {
   const [filterDialogOpen, setFilterDialogOpen] = useState(false)
   const [filters, setFilters] = useState(emptyFilters)
   const [draftFilters, setDraftFilters] = useState(emptyFilters)
+  const [searchTerm, setSearchTerm] = useState('')
 
   const [manualFile, setManualFile] = useState<File | null>(null)
   const [manualCategoryId, setManualCategoryId] = useState('')
@@ -100,6 +110,10 @@ export default function EquipmentPage() {
   const manualFileInputRef = useRef<HTMLInputElement>(null)
 
   const [docManagerEntity, setDocManagerEntity] = useState<Equipment | null>(null)
+  const [sparesConfigEntity, setSparesConfigEntity] = useState<Equipment | null>(null)
+  const docCounts = useDocumentCounts('equipment')
+  const sparesCounts = useCounts('/api/masters/spares-config/counts')
+  const checklistCounts = useCounts('/api/masters/checklist-headers/counts')
 
   const loadData = async () => {
     setLoading(true)
@@ -112,7 +126,7 @@ export default function EquipmentPage() {
         apiFetch('/api/masters/locations'),
         apiFetch('/api/masters/criticality'),
         apiFetch('/api/masters/equipment-subunits'),
-        apiFetch('/api/masters/document-categories?function_id=2'),
+        apiFetch('/api/masters/document-categories?function_id=2&active_only=1'),
       ])
       setEquipment(await equipRes.json())
       setCells(await cellsRes.json())
@@ -255,20 +269,6 @@ export default function EquipmentPage() {
     }
   }
 
-  const handleDelete = async (id: number) => {
-    try {
-      const response = await apiFetch(`/api/masters/equipment/${id}`, { method: 'DELETE' })
-      if (!response.ok) {
-        setMessage('Unable to delete equipment')
-        return
-      }
-      setMessage('Equipment deleted')
-      loadData()
-    } catch (error) {
-      setMessage('Unable to reach backend')
-    }
-  }
-
   const toggleSubUnit = (id: number) => {
     setForm((prev) => ({
       ...prev,
@@ -309,6 +309,14 @@ export default function EquipmentPage() {
     if (filters.equipment_group_id && String(item.equipment_group_id) !== filters.equipment_group_id) return false
     if (filters.location_id && String(item.location_id) !== filters.location_id) return false
     if (filters.status && (item.status || 'Active') !== filters.status) return false
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [item.equipment_code, item.equipment_name, item.equipment_asset_code, item.cell_name, item.equipment_type_name, item.location_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
     return true
   })
 
@@ -331,7 +339,27 @@ export default function EquipmentPage() {
     setFilterDialogOpen(false)
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(filteredEquipment, 25)
+  const { sorted: sortedEquipment, sortKey, sortDirection, toggleSort } = useSortableData(filteredEquipment)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(sortedEquipment, 25)
+
+  const handleToggleStatus = async (id: number, nextStatus: string) => {
+    const prevStatus = equipment.find((e) => e.id === id)?.status || 'Active'
+    setEquipment((prev) => prev.map((e) => (e.id === id ? { ...e, status: nextStatus } : e)))
+    try {
+      const response = await apiFetch(`/api/masters/equipment/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+      if (!response.ok) {
+        setEquipment((prev) => prev.map((e) => (e.id === id ? { ...e, status: prevStatus } : e)))
+        setMessage('Unable to update status')
+      }
+    } catch (error) {
+      setEquipment((prev) => prev.map((e) => (e.id === id ? { ...e, status: prevStatus } : e)))
+      setMessage('Unable to reach backend')
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -340,71 +368,127 @@ export default function EquipmentPage() {
           <h1 className="text-2xl font-semibold">Equipment Master</h1>
           <p className="text-sm text-slate-500">Manage the main equipment register.</p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={openFilters} className="relative flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
-            <Filter size={16} />
-            Filter
-            {activeFilterCount ? (
-              <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-xs text-white">
-                {activeFilterCount}
-              </span>
-            ) : null}
-          </button>
-          <Link to="/masters/equipment/setup" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
-            <Settings size={16} />
-            Setup
-          </Link>
-          <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-            <Plus size={16} />
-            New Equipment
-          </button>
-        </div>
+        {activeTab === 'grid' ? (
+          <div className="flex gap-2">
+            <button onClick={openFilters} className="relative flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
+              <Filter size={16} />
+              Filter
+              {activeFilterCount ? (
+                <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-xs text-white">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </button>
+            <Link to="/masters/equipment/setup" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
+              <Settings size={16} />
+              Setup
+            </Link>
+            <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+              <Plus size={16} />
+              New Equipment
+            </button>
+          </div>
+        ) : null}
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
-          <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search equipment" />
-        </div>
-        {loading ? <p className="text-sm text-slate-500">Loading...</p> : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-left text-slate-500">
-                  <th className="px-3 py-2">Code</th>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Cell</th>
-                  <th className="px-3 py-2">Type</th>
-                  <th className="px-3 py-2">Location</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageItems.length ? pageItems.map((item) => (
-                  <tr key={item.id} className="border-b border-slate-100">
-                    <td className="px-3 py-2">{item.equipment_code || '-'}</td>
-                    <td className="px-3 py-2">{item.equipment_name || '-'}</td>
-                    <td className="px-3 py-2">{item.cell_name || '-'}</td>
-                    <td className="px-3 py-2">{item.equipment_type_name || '-'}</td>
-                    <td className="px-3 py-2">{item.location_name || '-'}</td>
-                    <td className="px-3 py-2">{item.status || 'Active'}</td>
-                    <td className="px-3 py-2">
-                      <div className="flex gap-2">
-                        <button onClick={() => handleEdit(item)} className="rounded bg-slate-100 p-2"><Pencil size={14} /></button>
-                        <button onClick={() => setDocManagerEntity(item)} className="rounded bg-slate-100 p-2" title="Configure documents"><FileText size={14} /></button>
-                        <button onClick={() => handleDelete(item.id)} className="rounded bg-red-50 p-2 text-red-600"><Trash2 size={14} /></button>
-                      </div>
-                    </td>
-                  </tr>
-                )) : <tr><td colSpan={7} className="px-3 py-4 text-slate-500">No equipment found.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
-        {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
+      <div className="flex w-fit gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+        <button
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <LayoutDashboard size={15} />
+          Dashboard
+        </button>
+        <button
+          onClick={() => setActiveTab('grid')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'grid' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <Table2 size={15} />
+          Grid Data
+        </button>
       </div>
+
+      {activeTab === 'dashboard' ? (
+        <EquipmentDashboard />
+      ) : (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+            <Search size={16} className="text-slate-400" />
+            <input
+              className="w-full outline-none"
+              placeholder="Search equipment"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          {loading ? <p className="text-sm text-slate-500">Loading...</p> : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-left text-slate-500">
+                    <SortableHeader label="Code" active={sortKey === 'equipment_code'} direction={sortDirection} onClick={() => toggleSort('equipment_code')} />
+                    <SortableHeader label="Name" active={sortKey === 'equipment_name'} direction={sortDirection} onClick={() => toggleSort('equipment_name')} />
+                    <SortableHeader label="Cell" active={sortKey === 'cell_name'} direction={sortDirection} onClick={() => toggleSort('cell_name')} />
+                    <SortableHeader label="Type" active={sortKey === 'equipment_type_name'} direction={sortDirection} onClick={() => toggleSort('equipment_type_name')} />
+                    <SortableHeader label="Location" active={sortKey === 'location_name'} direction={sortDirection} onClick={() => toggleSort('location_name')} />
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageItems.length ? pageItems.map((item) => (
+                    <tr key={item.id} className="border-b border-slate-100">
+                      <td className="px-3 py-2">{item.equipment_code || '-'}</td>
+                      <td className="px-3 py-2">{item.equipment_name || '-'}</td>
+                      <td className="px-3 py-2">{item.cell_name || '-'}</td>
+                      <td className="px-3 py-2">{item.equipment_type_name || '-'}</td>
+                      <td className="px-3 py-2">{item.location_name || '-'}</td>
+                      <td className="px-3 py-2">
+                        <StatusSwitch value={item.status || 'Active'} onChange={(value) => handleToggleStatus(item.id, value)} />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex gap-2">
+                          <button onClick={() => handleEdit(item)} className="rounded bg-slate-100 p-2"><Pencil size={14} /></button>
+                          <button onClick={() => setDocManagerEntity(item)} className="relative rounded bg-slate-100 p-2" title="Configure documents">
+                            <FileText size={14} />
+                            {docCounts[item.id] ? (
+                              <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-medium text-white">
+                                {docCounts[item.id]}
+                              </span>
+                            ) : null}
+                          </button>
+                          <button onClick={() => setSparesConfigEntity(item)} className="relative rounded bg-slate-100 p-2" title="Configure spares">
+                            <Wrench size={14} />
+                            {sparesCounts[item.id] ? (
+                              <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-medium text-white">
+                                {sparesCounts[item.id]}
+                              </span>
+                            ) : null}
+                          </button>
+                          <button onClick={() => navigate(`/masters/checklists?equipment_id=${item.id}`)} className="relative rounded bg-slate-100 p-2" title="Checklists">
+                            <ListChecks size={14} />
+                            {checklistCounts[item.id] ? (
+                              <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-medium text-white">
+                                {checklistCounts[item.id]}
+                              </span>
+                            ) : null}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )) : <tr><td colSpan={7} className="px-3 py-4 text-slate-500">No equipment found.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
+          {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
+        </div>
+      )}
 
       <Dialog open={filterDialogOpen} onOpenChange={setFilterDialogOpen}>
         <DialogContent>
@@ -580,10 +664,7 @@ export default function EquipmentPage() {
                     <input className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} />
                   </Field>
                   <Field label="Status">
-                    <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
-                    </select>
+                    <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
                   </Field>
                   <div className="sm:col-span-2 lg:col-span-3">
                     <Field label="Specifications">
@@ -688,6 +769,13 @@ export default function EquipmentPage() {
         functionKey="equipment"
         entityId={docManagerEntity?.id ?? null}
         entityLabel={docManagerEntity?.equipment_name || ''}
+      />
+
+      <SparesConfigManager
+        open={Boolean(sparesConfigEntity)}
+        onOpenChange={(open) => { if (!open) setSparesConfigEntity(null) }}
+        equipmentId={sparesConfigEntity?.id ?? null}
+        equipmentLabel={sparesConfigEntity?.equipment_name || ''}
       />
     </div>
   )

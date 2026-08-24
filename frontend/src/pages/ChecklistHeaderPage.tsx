@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
-import { Link, useNavigate } from 'react-router-dom'
-import { ListChecks, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ListChecks, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import StatusSwitch from '../components/StatusSwitch'
 
 type Equipment = { id: number; equipment_name?: string }
 type MaintenanceType = { id: number; maintenance_type_name?: string }
@@ -38,6 +39,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 export default function ChecklistHeaderPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const scopedEquipmentId = searchParams.get('equipment_id')
   const [checklists, setChecklists] = useState<ChecklistHeader[]>([])
   const [equipment, setEquipment] = useState<Equipment[]>([])
   const [maintenanceTypes, setMaintenanceTypes] = useState<MaintenanceType[]>([])
@@ -47,7 +50,7 @@ export default function ChecklistHeaderPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
   const [searchTerm, setSearchTerm] = useState('')
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(checklists, 25)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(checklists, 25)
 
   const loadLookups = async () => {
     try {
@@ -65,7 +68,10 @@ export default function ChecklistHeaderPage() {
   const loadChecklists = async (search: string) => {
     setLoading(true)
     try {
-      const qs = search ? `?search=${encodeURIComponent(search)}` : ''
+      const params = new URLSearchParams()
+      if (search) params.set('search', search)
+      if (scopedEquipmentId) params.set('equipment_id', scopedEquipmentId)
+      const qs = params.toString() ? `?${params.toString()}` : ''
       const res = await apiFetch(`/api/masters/checklist-headers${qs}`)
       setChecklists(await res.json())
     } catch (error) {
@@ -78,7 +84,8 @@ export default function ChecklistHeaderPage() {
   useEffect(() => {
     loadLookups()
     loadChecklists('')
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopedEquipmentId])
 
   useEffect(() => {
     const handle = setTimeout(() => loadChecklists(searchTerm), 300)
@@ -88,7 +95,7 @@ export default function ChecklistHeaderPage() {
 
   const openCreate = () => {
     setEditingId(null)
-    setForm(emptyForm)
+    setForm({ ...emptyForm, equipment_id: scopedEquipmentId || '' })
     setMessage('')
     setDialogOpen(true)
   }
@@ -161,14 +168,18 @@ export default function ChecklistHeaderPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Checklists</h1>
+          {scopedEquipmentId ? (
+            <Link to="/masters/equipment" className="mb-1 flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
+              <ArrowLeft size={14} />
+              Back to Equipment
+            </Link>
+          ) : null}
+          <h1 className="text-2xl font-semibold">
+            {scopedEquipmentId ? `Checklists — ${equipment.find((e) => String(e.id) === scopedEquipmentId)?.equipment_name || ''}` : 'Checklists'}
+          </h1>
           <p className="text-sm text-slate-500">Define equipment checklists and their inspection items.</p>
         </div>
         <div className="flex gap-2">
-          <Link to="/masters/checklists/setup" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
-            <Settings size={16} />
-            Setup
-          </Link>
           <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
             <Plus size={16} />
             New Checklist
@@ -239,7 +250,7 @@ export default function ChecklistHeaderPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -290,10 +301,7 @@ export default function ChecklistHeaderPage() {
                 <input type="date" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.issue_date} onChange={(e) => setForm({ ...form, issue_date: e.target.value })} />
               </Field>
               <Field label="Status">
-                <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
+                <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
               </Field>
             </div>
             {message ? <p className="mt-3 text-sm text-red-500">{message}</p> : null}

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
 import { Link } from 'react-router-dom'
-import { Filter, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { CalendarCheck, Filter, LayoutDashboard, Pencil, Plus, Search, Settings, Table2, Trash2, UserCircle2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import LorrDashboard from '../components/LorrDashboard'
+import LorrScheduleManager from '../components/LorrScheduleManager'
 
 type Category = { id: number; name?: string }
 type Frequency = { id: number; name?: string }
@@ -16,6 +18,7 @@ type Status = { id: number; status_name?: string }
 type LorrEntry = {
   id: number
   reference_no?: string
+  reference_number?: number
   details_of_acts_rules?: string
   category_id?: number; category_name?: string
   role_for_compliance?: string
@@ -33,6 +36,29 @@ type LorrEntry = {
   sub_department_id?: number; sub_department_name?: string
   hod?: string
   status_id?: number; status_name?: string
+  due_in_days?: number
+}
+
+type LorrNcrTask = {
+  id: number
+  task_reference_no?: string
+  task_name?: string
+  ncr_reference_no?: string
+  lorr_reference_no?: string
+  lorr_record_name?: string
+  task_expected_completion_date?: string
+  task_status?: number
+}
+
+const lorrTaskStatusLabel = (status?: number) => (status === 2 ? 'Closed' : 'Open')
+
+function DueBadge({ dueInDays }: { dueInDays?: number }) {
+  if (dueInDays === undefined || dueInDays === null) return null
+  const overdue = dueInDays < 0
+  const dueSoon = dueInDays >= 0 && dueInDays <= 7
+  const label = overdue ? `Overdue ${Math.abs(dueInDays)}d` : `Due in ${dueInDays}d`
+  const cls = overdue ? 'bg-red-100 text-red-700' : dueSoon ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
+  return <span className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium ${cls}`}>{label}</span>
 }
 
 const emptyForm = {
@@ -56,6 +82,15 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export default function LorrRegisterPage() {
+  const currentEmployee = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('cmms-auth') || '{}') : {}
+  const currentEmployeeId: number | undefined = currentEmployee.id
+
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'grid' | 'my-tasks'>('grid')
+  const [myEntries, setMyEntries] = useState<LorrEntry[]>([])
+  const [myNcrTasks, setMyNcrTasks] = useState<LorrNcrTask[]>([])
+  const [myTasksLoading, setMyTasksLoading] = useState(false)
+  const [scheduleEntity, setScheduleEntity] = useState<LorrEntry | null>(null)
+
   const [entries, setEntries] = useState<LorrEntry[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [frequencies, setFrequencies] = useState<Frequency[]>([])
@@ -122,6 +157,23 @@ export default function LorrRegisterPage() {
     }
   }
 
+  const loadMyEntries = async () => {
+    setMyTasksLoading(true)
+    try {
+      const [entriesRes, tasksRes] = await Promise.all([
+        currentEmployeeId ? apiFetch(`/api/masters/lorr-register?responsible_employee_id=${currentEmployeeId}`) : Promise.resolve(null),
+        apiFetch('/api/masters/lorr-ncr-tasks/my-tasks'),
+      ])
+      setMyEntries(entriesRes ? await entriesRes.json() : [])
+      setMyNcrTasks(await tasksRes.json())
+    } catch (error) {
+      setMyEntries([])
+      setMyNcrTasks([])
+    } finally {
+      setMyTasksLoading(false)
+    }
+  }
+
   useEffect(() => {
     loadLookups()
     loadEntries('', emptyFilters)
@@ -132,6 +184,11 @@ export default function LorrRegisterPage() {
     return () => clearTimeout(handle)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchTerm, filters])
+
+  useEffect(() => {
+    if (activeTab === 'my-tasks') loadMyEntries()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab])
 
   const openCreate = () => {
     setEditingId(null)
@@ -241,7 +298,7 @@ export default function LorrRegisterPage() {
     setFilterDialogOpen(false)
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(entries, 25)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(entries, 25)
 
   return (
     <div className="space-y-6">
@@ -264,13 +321,117 @@ export default function LorrRegisterPage() {
             <Settings size={16} />
             Setup
           </Link>
-          <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-            <Plus size={16} />
-            New Entry
-          </button>
+          {activeTab === 'grid' ? (
+            <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+              <Plus size={16} />
+              New Entry
+            </button>
+          ) : null}
         </div>
       </div>
 
+      <div className="flex w-fit gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+        <button
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <LayoutDashboard size={15} />
+          Dashboard
+        </button>
+        <button
+          onClick={() => setActiveTab('grid')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'grid' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <Table2 size={15} />
+          Register
+        </button>
+        <button
+          onClick={() => setActiveTab('my-tasks')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'my-tasks' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <UserCircle2 size={15} />
+          My LORR Tasks
+        </button>
+      </div>
+
+      {activeTab === 'dashboard' ? (
+        <LorrDashboard />
+      ) : activeTab === 'my-tasks' ? (
+        <div className="space-y-6">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700"><UserCircle2 size={16} /> LORR Entries Assigned to Me</h2>
+          {myTasksLoading ? (
+            <p className="text-sm text-slate-500">Loading...</p>
+          ) : myEntries.length ? (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-left text-slate-500">
+                    <th className="px-3 py-2">Reference No</th>
+                    <th className="px-3 py-2">Record Name</th>
+                    <th className="px-3 py-2">Category</th>
+                    <th className="px-3 py-2">Next Compliance</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {myEntries.map((item) => (
+                    <tr key={item.id} className="border-b border-slate-100">
+                      <td className="px-3 py-2">{item.reference_no || '-'}</td>
+                      <td className="px-3 py-2">{item.record_name || '-'}</td>
+                      <td className="px-3 py-2">{item.category_name || '-'}</td>
+                      <td className="px-3 py-2">{item.next_compliance_date ? item.next_compliance_date.slice(0, 10) : '-'}<DueBadge dueInDays={item.due_in_days} /></td>
+                      <td className="px-3 py-2">{item.status_name || '-'}</td>
+                      <td className="px-3 py-2">
+                        <button onClick={() => setScheduleEntity(item)} className="flex items-center gap-1 rounded bg-slate-100 px-2 py-1.5 text-xs font-medium text-slate-700">
+                          <CalendarCheck size={13} /> Schedule / Comply
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">No LORR entries currently assigned to you.</p>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700"><CalendarCheck size={16} /> My LORR NCR Tasks</h2>
+          {myTasksLoading ? (
+            <p className="text-sm text-slate-500">Loading...</p>
+          ) : myNcrTasks.length ? (
+            <div className="space-y-2">
+              {myNcrTasks.map((t) => (
+                <div key={t.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                  <div>
+                    <p className="text-sm font-medium text-slate-900">
+                      {t.task_reference_no} — {t.task_name}
+                      <span className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        t.task_status === 2 ? 'bg-slate-200 text-slate-700' : 'bg-amber-100 text-amber-700'
+                      }`}>{lorrTaskStatusLabel(t.task_status)}</span>
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      NCR {t.ncr_reference_no || '-'} · LORR {t.lorr_record_name || t.lorr_reference_no || '-'} {t.task_expected_completion_date ? `· Due ${t.task_expected_completion_date.slice(0, 10)}` : ''}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">No NCR tasks assigned to you.</p>
+          )}
+        </div>
+        </div>
+      ) : (
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
@@ -305,12 +466,13 @@ export default function LorrRegisterPage() {
                     <td className="px-3 py-2">{item.record_name || '-'}</td>
                     <td className="px-3 py-2">{item.category_name || '-'}</td>
                     <td className="px-3 py-2">{item.department_name || '-'}</td>
-                    <td className="px-3 py-2">{item.next_compliance_date ? item.next_compliance_date.slice(0, 10) : '-'}</td>
+                    <td className="px-3 py-2">{item.next_compliance_date ? item.next_compliance_date.slice(0, 10) : '-'}<DueBadge dueInDays={item.due_in_days} /></td>
                     <td className="px-3 py-2">{item.responsible_employee_name || '-'}</td>
                     <td className="px-3 py-2">{item.status_name || '-'}</td>
                     <td className="px-3 py-2">
                       <div className="flex gap-2">
                         <button onClick={() => handleEdit(item)} className="rounded bg-slate-100 p-2"><Pencil size={14} /></button>
+                        <button onClick={() => setScheduleEntity(item)} className="rounded bg-slate-100 p-2" title="Schedule / Record Compliance"><CalendarCheck size={14} /></button>
                         <button onClick={() => handleDelete(item.id)} className="rounded bg-red-50 p-2 text-red-600"><Trash2 size={14} /></button>
                       </div>
                     </td>
@@ -322,9 +484,10 @@ export default function LorrRegisterPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
+      )}
 
       <Dialog open={filterDialogOpen} onOpenChange={setFilterDialogOpen}>
         <DialogContent className="max-w-2xl">
@@ -404,12 +567,6 @@ export default function LorrRegisterPage() {
                     <select required className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
                       <option value="">Select Category</option>
                       {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                  </Field>
-                  <Field label="Status">
-                    <select required className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status_id} onChange={(e) => setForm({ ...form, status_id: e.target.value })}>
-                      <option value="">Select Status</option>
-                      {statuses.map((s) => <option key={s.id} value={s.id}>{s.status_name}</option>)}
                     </select>
                   </Field>
                   <div className="sm:col-span-2 lg:col-span-3">
@@ -498,6 +655,17 @@ export default function LorrRegisterPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <LorrScheduleManager
+        open={Boolean(scheduleEntity)}
+        onOpenChange={(open) => { if (!open) setScheduleEntity(null) }}
+        lorrId={scheduleEntity?.id ?? null}
+        referenceNumber={scheduleEntity?.reference_number ?? null}
+        lorrLabel={scheduleEntity?.record_name || scheduleEntity?.reference_no || ''}
+        nextComplianceDate={scheduleEntity?.next_compliance_date ?? null}
+        employees={employees}
+        onSaved={() => { loadEntries(searchTerm, filters); loadMyEntries() }}
+      />
     </div>
   )
 }

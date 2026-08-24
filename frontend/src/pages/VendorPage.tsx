@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
 import { Link } from 'react-router-dom'
-import { Filter, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { Boxes, Filter, Pencil, Plus, Search, Settings } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import StatusSwitch from '../components/StatusSwitch'
+import VendorItemMappingDialog from '../components/VendorItemMappingDialog'
+import { useSortableData } from '../hooks/useSortableData'
+import SortableHeader from '../components/SortableHeader'
 
 type VendorType = { id: number; vendor_type_name?: string }
 type VendorCategory = { id: number; vendor_category_name?: string }
@@ -28,6 +32,7 @@ type Vendor = {
   state_id?: number; state_name?: string
   city_id?: number; city_name?: string
   status?: string
+  item_mapping_count?: number
 }
 
 const emptyForm = {
@@ -64,6 +69,8 @@ export default function VendorPage() {
   const [filterDialogOpen, setFilterDialogOpen] = useState(false)
   const [filters, setFilters] = useState(emptyFilters)
   const [draftFilters, setDraftFilters] = useState(emptyFilters)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [itemMappingEntity, setItemMappingEntity] = useState<Vendor | null>(null)
 
   const loadData = async () => {
     setLoading(true)
@@ -166,25 +173,19 @@ export default function VendorPage() {
     setDialogOpen(true)
   }
 
-  const handleDelete = async (id: number) => {
-    try {
-      const response = await apiFetch(`/api/masters/vendors/${id}`, { method: 'DELETE' })
-      if (!response.ok) {
-        setMessage('Unable to delete vendor')
-        return
-      }
-      setMessage('Vendor deleted')
-      loadData()
-    } catch (error) {
-      setMessage('Unable to reach backend')
-    }
-  }
-
   const filteredVendors = vendors.filter((vendor) => {
     if (filters.category_id && String(vendor.category_id) !== filters.category_id) return false
     if (filters.type_id && String(vendor.type_id) !== filters.type_id) return false
     if (filters.rating_id && String(vendor.rating_id) !== filters.rating_id) return false
     if (filters.status && (vendor.status || 'Active') !== filters.status) return false
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [vendor.vendor_code, vendor.vendor_name, vendor.type_name, vendor.category_name, vendor.rating_name, vendor.city_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
     return true
   })
 
@@ -207,7 +208,27 @@ export default function VendorPage() {
     setFilterDialogOpen(false)
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(filteredVendors, 25)
+  const { sorted: sortedVendors, sortKey, sortDirection, toggleSort } = useSortableData(filteredVendors)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(sortedVendors, 25)
+
+  const handleToggleStatus = async (id: number, nextStatus: string) => {
+    const prevStatus = vendors.find((v) => v.id === id)?.status || 'Active'
+    setVendors((prev) => prev.map((v) => (v.id === id ? { ...v, status: nextStatus } : v)))
+    try {
+      const response = await apiFetch(`/api/masters/vendors/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+      if (!response.ok) {
+        setVendors((prev) => prev.map((v) => (v.id === id ? { ...v, status: prevStatus } : v)))
+        setMessage('Unable to update status')
+      }
+    } catch (error) {
+      setVendors((prev) => prev.map((v) => (v.id === id ? { ...v, status: prevStatus } : v)))
+      setMessage('Unable to reach backend')
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -240,7 +261,12 @@ export default function VendorPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search vendor" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search vendor"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -249,12 +275,12 @@ export default function VendorPage() {
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-left text-slate-500">
-                  <th className="px-3 py-2">Code</th>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Type</th>
-                  <th className="px-3 py-2">Category</th>
-                  <th className="px-3 py-2">Rating</th>
-                  <th className="px-3 py-2">City</th>
+                  <SortableHeader label="Code" active={sortKey === 'vendor_code'} direction={sortDirection} onClick={() => toggleSort('vendor_code')} />
+                  <SortableHeader label="Name" active={sortKey === 'vendor_name'} direction={sortDirection} onClick={() => toggleSort('vendor_name')} />
+                  <SortableHeader label="Type" active={sortKey === 'type_name'} direction={sortDirection} onClick={() => toggleSort('type_name')} />
+                  <SortableHeader label="Category" active={sortKey === 'category_name'} direction={sortDirection} onClick={() => toggleSort('category_name')} />
+                  <SortableHeader label="Rating" active={sortKey === 'rating_name'} direction={sortDirection} onClick={() => toggleSort('rating_name')} />
+                  <SortableHeader label="City" active={sortKey === 'city_name'} direction={sortDirection} onClick={() => toggleSort('city_name')} />
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2">Actions</th>
                 </tr>
@@ -268,11 +294,20 @@ export default function VendorPage() {
                     <td className="px-3 py-2">{vendor.category_name || '-'}</td>
                     <td className="px-3 py-2">{vendor.rating_name || '-'}</td>
                     <td className="px-3 py-2">{vendor.city_name || '-'}</td>
-                    <td className="px-3 py-2">{vendor.status || 'Active'}</td>
+                    <td className="px-3 py-2">
+                      <StatusSwitch value={vendor.status || 'Active'} onChange={(value) => handleToggleStatus(vendor.id, value)} />
+                    </td>
                     <td className="px-3 py-2">
                       <div className="flex gap-2">
                         <button onClick={() => handleEdit(vendor)} className="rounded bg-slate-100 p-2"><Pencil size={14} /></button>
-                        <button onClick={() => handleDelete(vendor.id)} className="rounded bg-red-50 p-2 text-red-600"><Trash2 size={14} /></button>
+                        <button onClick={() => setItemMappingEntity(vendor)} className="relative rounded bg-slate-100 p-2" title="Item mapping">
+                          <Boxes size={14} />
+                          {vendor.item_mapping_count ? (
+                            <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-medium text-white">
+                              {vendor.item_mapping_count}
+                            </span>
+                          ) : null}
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -283,7 +318,7 @@ export default function VendorPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -387,10 +422,7 @@ export default function VendorPage() {
                 </select>
               </Field>
               <Field label="Status">
-                <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
+                <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
               </Field>
               <div className="sm:col-span-2 lg:col-span-3">
                 <Field label="Address">
@@ -406,6 +438,13 @@ export default function VendorPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <VendorItemMappingDialog
+        open={Boolean(itemMappingEntity)}
+        onOpenChange={(open) => { if (!open) setItemMappingEntity(null) }}
+        vendorId={itemMappingEntity?.id ?? null}
+        title={`Items supplied by ${itemMappingEntity?.vendor_name || ''}`}
+      />
     </div>
   )
 }

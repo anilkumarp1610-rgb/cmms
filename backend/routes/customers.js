@@ -104,4 +104,23 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
+// Status-only toggle for the grid's inline switch - touches nothing but Customer_Active.
+router.patch('/:id/status', async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+
+  try {
+    const pool = await getPool();
+    await pool.request()
+      .input('id', sql.Int, id)
+      .input('active', sql.Bit, status === 'Inactive' ? 0 : 1)
+      .input('modified_by', sql.NVarChar, req.user.employee_code || '')
+      .query('UPDATE M_SD_Customers SET Customer_Active = @active, ModifiedBy = @modified_by, Dt_Modified = GETDATE() WHERE Customer_Id = @id');
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to update status' });
+  }
+});
+
 module.exports = router;

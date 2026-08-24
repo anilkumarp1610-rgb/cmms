@@ -65,7 +65,7 @@ const FROM_JOIN = `
 router.get('/', async (req, res) => {
   const {
     search, audit_type_id, category_id, level_id, authority_id, status_id,
-    reference_type_id, authority_type, date_from, date_to,
+    reference_type_id, authority_type, date_from, date_to, responsibility_employee_id,
   } = req.query;
 
   try {
@@ -113,6 +113,10 @@ router.get('/', async (req, res) => {
       request.input('date_to', sql.Date, date_to);
       where.push('r.Audit_Record_Date <= @date_to');
     }
+    if (responsibility_employee_id) {
+      request.input('responsibility_employee_id', sql.Int, responsibility_employee_id);
+      where.push('r.Responsibality_Id = @responsibility_employee_id');
+    }
 
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const result = await request.query(`SELECT TOP 300 ${SELECT_FIELDS} ${FROM_JOIN} ${whereSql} ORDER BY r.Audit_Id DESC`);
@@ -120,6 +124,50 @@ router.get('/', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to fetch audit register entries' });
+  }
+});
+
+// Audit Dashboard (application_old_new/Audit/Audit_Dashboard.php) - monthly count by status for
+// a given year. Built from Created_Date directly rather than joining M_SA_Calendar_Detail_Adv
+// like the reference controller does - same data, one fewer table dependency, no risk of rows
+// silently dropping if a Created_Date doesn't have an exact match in that calendar dimension.
+// Only 3 statuses are real (Planned/Revised/Completed, verified against both the live register
+// data and our own M_CMMS_Audit_Status master) - the reference app's 4th "Closed" bucket never
+// appears in the data and has no master row, so it's not reproduced here.
+router.get('/dashboard-stats', async (req, res) => {
+  const year = req.query.year ? Number(req.query.year) : new Date().getFullYear();
+
+  try {
+    const pool = await getPool();
+    const monthly = await pool.request()
+      .input('year', sql.Int, year)
+      .query(`SELECT MONTH(r.Created_Date) AS month, s.Audit_Status_Name AS status_name, COUNT(*) AS count
+              FROM T_CMMS_Audit_Register r
+              LEFT JOIN M_CMMS_Audit_Status s ON s.Audit_Status_Id = r.Audit_Status_Id
+              WHERE YEAR(r.Created_Date) = @year
+              GROUP BY MONTH(r.Created_Date), s.Audit_Status_Name`);
+
+    const totals = await pool.request()
+      .input('year', sql.Int, year)
+      .query(`SELECT s.Audit_Status_Name AS status_name, COUNT(*) AS count
+              FROM T_CMMS_Audit_Register r
+              LEFT JOIN M_CMMS_Audit_Status s ON s.Audit_Status_Id = r.Audit_Status_Id
+              WHERE YEAR(r.Created_Date) = @year
+              GROUP BY s.Audit_Status_Name`);
+
+    const totalRow = await pool.request()
+      .input('year', sql.Int, year)
+      .query('SELECT COUNT(*) AS total FROM T_CMMS_Audit_Register WHERE YEAR(Created_Date) = @year');
+
+    res.json({
+      year,
+      total: totalRow.recordset[0]?.total || 0,
+      monthly: monthly.recordset,
+      totals: totals.recordset,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to fetch audit dashboard stats' });
   }
 });
 

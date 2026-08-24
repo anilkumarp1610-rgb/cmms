@@ -108,7 +108,7 @@ export default function SchedulingCalendarView({ title, description, scopeToEmpl
     }
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(entries, 25)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(entries, 25)
 
   return (
     <div className="space-y-6">
@@ -178,7 +178,7 @@ export default function SchedulingCalendarView({ title, description, scopeToEmpl
               </tbody>
             </table>
           </div>
-          <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+          <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         </div>
       )}
     </div>

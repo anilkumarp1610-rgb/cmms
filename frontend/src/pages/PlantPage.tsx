@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, BriefcaseBusiness, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { ArrowLeft, BriefcaseBusiness, Pencil, Search, Settings } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import StatusSwitch from '../components/StatusSwitch'
 
 type Company = { id: number; company_name?: string }
 type Plant = { id: number; plant_name?: string; plant_code?: string; company_id?: number; status?: string }
@@ -23,6 +24,7 @@ export default function PlantPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const [searchTerm, setSearchTerm] = useState('')
 
   const loadData = async () => {
     setLoading(true)
@@ -47,18 +49,23 @@ export default function PlantPage() {
   }, [])
 
   const scopedCompany = companies.find((company) => String(company.id) === scopedCompanyId)
-  const visiblePlants = scopedCompanyId ? plants.filter((plant) => String(plant.company_id) === scopedCompanyId) : plants
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(visiblePlants, 25)
-
-  const openCreate = () => {
-    setEditingId(null)
-    setForm({ ...emptyForm, company_id: scopedCompanyId || '' })
-    setMessage('')
-    setDialogOpen(true)
-  }
+  const visiblePlants = plants.filter((plant) => {
+    if (scopedCompanyId && String(plant.company_id) !== scopedCompanyId) return false
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [plant.plant_code, plant.plant_name, companies.find((company) => company.id === plant.company_id)?.company_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(visiblePlants, 25)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!editingId) return
     setMessage('')
 
     const payload = {
@@ -66,12 +73,9 @@ export default function PlantPage() {
       company_id: form.company_id ? Number(form.company_id) : null,
     }
 
-    const url = editingId ? `/api/masters/plants/${editingId}` : '/api/masters/plants'
-    const method = editingId ? 'PUT' : 'POST'
-
     try {
-      const response = await apiFetch(url, {
-        method,
+      const response = await apiFetch(`/api/masters/plants/${editingId}`, {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
@@ -98,20 +102,6 @@ export default function PlantPage() {
     setDialogOpen(true)
   }
 
-  const handleDelete = async (id: number) => {
-    try {
-      const response = await apiFetch(`/api/masters/plants/${id}`, { method: 'DELETE' })
-      if (!response.ok) {
-        setMessage('Unable to delete plant')
-        return
-      }
-      setMessage('Plant deleted')
-      loadData()
-    } catch (error) {
-      setMessage('Unable to reach backend')
-    }
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -127,16 +117,17 @@ export default function PlantPage() {
           </h1>
           <p className="text-sm text-slate-500">Manage plant locations and associated departments.</p>
         </div>
-        <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-          <Plus size={16} />
-          New Plant
-        </button>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search plant" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search plant"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -176,7 +167,6 @@ export default function PlantPage() {
                         >
                           <Settings size={14} />
                         </button>
-                        <button onClick={() => handleDelete(plant.id)} className="rounded bg-red-50 p-2 text-red-600"><Trash2 size={14} /></button>
                       </div>
                     </td>
                   </tr>
@@ -187,7 +177,7 @@ export default function PlantPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -195,7 +185,7 @@ export default function PlantPage() {
         <DialogContent>
           <form onSubmit={handleSubmit}>
             <DialogHeader>
-              <DialogTitle>{editingId ? 'Edit Plant' : 'New Plant'}</DialogTitle>
+              <DialogTitle>Edit Plant</DialogTitle>
             </DialogHeader>
             <div className="space-y-3">
               <input className="w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="Plant Code" value={form.plant_code} onChange={(e) => setForm({ ...form, plant_code: e.target.value })} />
@@ -209,14 +199,11 @@ export default function PlantPage() {
                 <option value="">Select Company</option>
                 {companies.map((company) => <option key={company.id} value={company.id}>{company.company_name}</option>)}
               </select>
-              <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+              <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
             </div>
             <DialogFooter>
               <button type="button" onClick={() => setDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>
-              <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">{editingId ? 'Save Changes' : 'Create Plant'}</button>
+              <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">Save Changes</button>
             </DialogFooter>
           </form>
         </DialogContent>

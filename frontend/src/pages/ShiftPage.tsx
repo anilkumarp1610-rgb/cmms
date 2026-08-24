@@ -5,6 +5,7 @@ import { ArrowLeft, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import StatusSwitch from '../components/StatusSwitch'
 
 type Plant = { id: number; plant_name?: string; plant_code?: string }
 type Shift = { id: number; shift_name?: string; shift_code?: string; shift_start?: string; shift_end?: string; plant_id?: number; plant_name?: string; status?: string }
@@ -22,6 +23,7 @@ export default function ShiftPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const [searchTerm, setSearchTerm] = useState('')
 
   const loadData = async () => {
     setLoading(true)
@@ -46,8 +48,16 @@ export default function ShiftPage() {
   }, [])
 
   const scopedPlant = plants.find((plant) => String(plant.id) === scopedPlantId)
-  const visibleShifts = scopedPlantId ? shifts.filter((shift) => String(shift.plant_id) === scopedPlantId) : shifts
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(visibleShifts, 25)
+  const visibleShifts = shifts.filter((shift) => {
+    if (scopedPlantId && String(shift.plant_id) !== scopedPlantId) return false
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [shift.shift_code, shift.shift_name, shift.plant_name].filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(visibleShifts, 25)
 
   const openCreate = () => {
     setEditingId(null)
@@ -137,7 +147,12 @@ export default function ShiftPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search shift" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search shift"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -178,7 +193,7 @@ export default function ShiftPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -205,10 +220,7 @@ export default function ShiftPage() {
                 <option value="">Select Plant</option>
                 {plants.map((plant) => <option key={plant.id} value={plant.id}>{plant.plant_name || plant.plant_code}</option>)}
               </select>
-              <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+              <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
             </div>
             <DialogFooter>
               <button type="button" onClick={() => setDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>

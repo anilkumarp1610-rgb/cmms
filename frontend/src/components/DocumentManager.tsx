@@ -58,7 +58,7 @@ export default function DocumentManager({ open, onOpenChange, functionKey, entit
     try {
       const [docsRes, catsRes] = await Promise.all([
         apiFetch(`/api/masters/documents/${functionKey}/${entityId}`),
-        apiFetch(`/api/masters/document-categories?function_id=${FUNCTION_ID[functionKey]}`),
+        apiFetch(`/api/masters/document-categories?function_id=${FUNCTION_ID[functionKey]}&active_only=1`),
       ])
       setDocuments(await docsRes.json())
       setCategories(await catsRes.json())
@@ -172,7 +172,7 @@ export default function DocumentManager({ open, onOpenChange, functionKey, entit
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Documents — {entityLabel}</DialogTitle>
         </DialogHeader>
@@ -239,26 +239,39 @@ export default function DocumentManager({ open, onOpenChange, functionKey, entit
           {loading ? (
             <p className="text-sm text-slate-500">Loading...</p>
           ) : documents.length ? (
-            <div className="space-y-2">
-              {documents.map((doc) => (
-                <div key={doc.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
-                  <div className="flex items-center gap-3">
-                    <FileText size={18} className="text-slate-400" />
-                    <div>
-                      <p className="text-sm font-medium text-slate-900">{doc.document_name}</p>
-                      <p className="text-xs text-slate-500">{doc.category_name || 'Uncategorized'} · {doc.reference_number}</p>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => handleDownload(doc)} className="rounded bg-slate-100 p-2" title="Download">
-                      <Download size={14} />
-                    </button>
-                    <button onClick={() => handleDelete(doc.id)} className="rounded bg-red-50 p-2 text-red-600" title="Delete">
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-left text-slate-500">
+                    <th className="px-3 py-2">Document</th>
+                    <th className="px-3 py-2">Category</th>
+                    <th className="px-3 py-2">Reference No</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {documents.map((doc) => (
+                    <tr key={doc.id} className="border-b border-slate-100 last:border-b-0">
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <FileText size={14} className="text-slate-400" />
+                          {doc.document_name}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 text-slate-500">{doc.category_name || 'Uncategorized'}</td>
+                      <td className="px-3 py-2 text-slate-500">{doc.reference_number}</td>
+                      <td className="px-3 py-2">{doc.status || 'Active'}</td>
+                      <td className="px-3 py-2">
+                        <div className="flex gap-2">
+                          <button onClick={() => handleDownload(doc)} className="rounded bg-slate-100 p-2" title="Download"><Download size={14} /></button>
+                          <button onClick={() => handleDelete(doc.id)} className="rounded bg-red-50 p-2 text-red-600" title="Delete"><Trash2 size={14} /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : (
             <p className="text-sm text-slate-500">No documents uploaded yet.</p>

@@ -4,6 +4,8 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import Breadcrumbs from '../components/Breadcrumbs'
+import StatusSwitch from '../components/StatusSwitch'
 
 type ItemClass = { id: number; item_class_name?: string }
 type ItemGroup = { id: number; item_group_name?: string; item_group_code?: string; item_class_id?: number; item_class_name?: string; status?: string }
@@ -18,7 +20,18 @@ export default function ItemGroupPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(groups, 25)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredGroups = groups.filter((item) => {
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [item.item_group_code, item.item_group_name, item.item_class_name].filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(filteredGroups, 25)
 
   const loadData = async () => {
     setLoading(true)
@@ -103,6 +116,7 @@ export default function ItemGroupPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
+          <Breadcrumbs items={[{ label: 'Materials', to: '/masters/materials' }, { label: 'Setup', to: '/masters/materials/setup' }, { label: 'Group' }]} />
           <h1 className="text-2xl font-semibold">Group</h1>
           <p className="text-sm text-slate-500">Manage material groups by class.</p>
         </div>
@@ -115,7 +129,12 @@ export default function ItemGroupPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search group" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search group"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -152,7 +171,7 @@ export default function ItemGroupPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -169,10 +188,7 @@ export default function ItemGroupPage() {
               </select>
               <input className="w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="Group Code" value={form.item_group_code} onChange={(e) => setForm({ ...form, item_group_code: e.target.value })} />
               <input className="w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="Group Name" value={form.item_group_name} onChange={(e) => setForm({ ...form, item_group_name: e.target.value })} />
-              <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+              <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
             </div>
             <DialogFooter>
               <button type="button" onClick={() => setDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>

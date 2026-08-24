@@ -1,18 +1,20 @@
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
-  ArrowLeft,
   Boxes,
   ChevronRight,
+  ClipboardCheck,
   Factory,
   FileText,
   Gauge,
+  ListChecks,
   MapPin,
   PackageSearch,
   Puzzle,
   SlidersHorizontal,
   Wrench,
 } from 'lucide-react'
+import Breadcrumbs from '../components/Breadcrumbs'
 
 const setupLinks = [
   { to: '/masters/cells', label: 'Cell Master', description: 'Production cells by sub-department.', icon: Factory, done: true },
@@ -27,55 +29,75 @@ const setupLinks = [
   { to: '/masters/equipment-spares-config', label: 'Spares Config.', description: 'Spare part mapping per equipment.', icon: PackageSearch, done: true },
 ]
 
+// Checklists is reached scoped from an equipment row rather than its own sidebar entry
+// (2026-08-23), so its lookup masters are surfaced here too, alongside the rest of
+// Equipment's setup — same links as ChecklistSetupPage.tsx (kept as-is, still reachable
+// from the Checklists page's own Setup button; this is an additional entry point, not a move).
+const checklistSetupLinks = [
+  { to: '/masters/checking-methods', label: 'Checking Method', description: 'Methods used to check a checklist item (Visual, Measurement, etc.).', icon: ClipboardCheck, done: true },
+  { to: '/masters/activity-classes', label: 'Activity Class', description: 'Classifies checklist items (Daily Maintenance, Preventive, etc.).', icon: ListChecks, done: true },
+]
+
+function LinkGrid({ links }: { links: typeof setupLinks }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {links.map(({ to, label, description, icon: Icon, done }) =>
+        done ? (
+          <Link
+            key={to}
+            to={to}
+            className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-blue-300 hover:shadow-md"
+          >
+            <div className="flex items-center gap-3">
+              <div className="rounded-lg bg-blue-50 p-2 text-blue-600">
+                <Icon size={20} />
+              </div>
+              <div>
+                <p className="font-medium text-slate-900">{label}</p>
+                <p className="text-sm text-slate-500">{description}</p>
+              </div>
+            </div>
+            <ChevronRight size={18} className="text-slate-400" />
+          </Link>
+        ) : (
+          <div
+            key={to}
+            className="flex items-center justify-between rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 opacity-60"
+          >
+            <div className="flex items-center gap-3">
+              <div className="rounded-lg bg-slate-100 p-2 text-slate-400">
+                <Icon size={20} />
+              </div>
+              <div>
+                <p className="font-medium text-slate-500">{label}</p>
+                <p className="text-sm text-slate-400">{description}</p>
+              </div>
+            </div>
+            <span className="rounded-full bg-slate-200 px-2 py-1 text-xs font-medium text-slate-500">Coming soon</span>
+          </div>
+        )
+      )}
+    </div>
+  )
+}
+
 export default function EquipSetupPage() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div>
-        <Link to="/masters/equipment" className="mb-1 flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
-          <ArrowLeft size={14} />
-          Back to Equipment
-        </Link>
+        <Breadcrumbs items={[{ label: 'Equipment', to: '/masters/equipment' }, { label: 'Setup' }]} />
         <h1 className="text-2xl font-semibold">Equipment Setup</h1>
         <p className="text-sm text-slate-500">Manage the lookup masters used by the Equipment form.</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        {setupLinks.map(({ to, label, description, icon: Icon, done }) =>
-          done ? (
-            <Link
-              key={to}
-              to={to}
-              className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-blue-300 hover:shadow-md"
-            >
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-blue-50 p-2 text-blue-600">
-                  <Icon size={20} />
-                </div>
-                <div>
-                  <p className="font-medium text-slate-900">{label}</p>
-                  <p className="text-sm text-slate-500">{description}</p>
-                </div>
-              </div>
-              <ChevronRight size={18} className="text-slate-400" />
-            </Link>
-          ) : (
-            <div
-              key={to}
-              className="flex items-center justify-between rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 opacity-60"
-            >
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-slate-100 p-2 text-slate-400">
-                  <Icon size={20} />
-                </div>
-                <div>
-                  <p className="font-medium text-slate-500">{label}</p>
-                  <p className="text-sm text-slate-400">{description}</p>
-                </div>
-              </div>
-              <span className="rounded-full bg-slate-200 px-2 py-1 text-xs font-medium text-slate-500">Coming soon</span>
-            </div>
-          )
-        )}
+      <div>
+        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Equipment</h2>
+        <LinkGrid links={setupLinks} />
+      </div>
+
+      <div>
+        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Checklist</h2>
+        <LinkGrid links={checklistSetupLinks} />
       </div>
     </div>
   )

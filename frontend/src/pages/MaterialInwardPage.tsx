@@ -4,6 +4,7 @@ import { Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import Breadcrumbs from '../components/Breadcrumbs'
 import SearchableSelect from '../components/SearchableSelect'
 
 type Vendor = { id: number; vendor_name?: string }
@@ -54,7 +55,18 @@ export default function MaterialInwardPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [header, setHeader] = useState(emptyHeader)
   const [lines, setLines] = useState<Line[]>([{ ...emptyLine }])
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(entries, 25)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredEntries = entries.filter((item) => {
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [item.ref_no, item.vendor_name, item.department_name].filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(filteredEntries, 25)
 
   const loadData = async () => {
     setLoading(true)
@@ -201,6 +213,7 @@ export default function MaterialInwardPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
+          <Breadcrumbs items={[{ label: 'Materials', to: '/masters/materials' }, { label: 'Setup', to: '/masters/materials/setup' }, { label: 'Material Inward' }]} />
           <h1 className="text-2xl font-semibold">Material Inward</h1>
           <p className="text-sm text-slate-500">Record incoming material against a vendor and PO/invoice.</p>
         </div>
@@ -213,7 +226,12 @@ export default function MaterialInwardPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search inward entry" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search inward entry"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -252,7 +270,7 @@ export default function MaterialInwardPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 

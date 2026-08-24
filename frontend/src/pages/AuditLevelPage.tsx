@@ -4,6 +4,8 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import Breadcrumbs from '../components/Breadcrumbs'
+import StatusSwitch from '../components/StatusSwitch'
 
 type AuditLevel = { id: number; name?: string; code?: string; status?: string }
 
@@ -16,7 +18,18 @@ export default function AuditLevelPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(items, 25)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredItems = items.filter((item) => {
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [item.code, item.name].filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(filteredItems, 25)
 
   const loadData = async () => {
     setLoading(true)
@@ -90,6 +103,7 @@ export default function AuditLevelPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
+          <Breadcrumbs items={[{ label: 'Audit Register', to: '/audit-register' }, { label: 'Setup', to: '/masters/audit-setup' }, { label: 'Auditing Level' }]} />
           <h1 className="text-2xl font-semibold">Auditing Level</h1>
           <p className="text-sm text-slate-500">Levels at which audits are conducted (Department, Plant, etc.).</p>
         </div>
@@ -102,7 +116,12 @@ export default function AuditLevelPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search auditing levels" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search auditing levels"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -137,7 +156,7 @@ export default function AuditLevelPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -150,10 +169,7 @@ export default function AuditLevelPage() {
             <div className="space-y-3">
               <input required className="w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               <input required className="w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="Code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
-              <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+              <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
             </div>
             <DialogFooter>
               <button type="button" onClick={() => setDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>

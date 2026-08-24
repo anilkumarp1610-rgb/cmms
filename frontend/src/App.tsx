@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
+import RouteGuard from './components/RouteGuard'
 import ActivityClassPage from './pages/ActivityClassPage'
 import AuditCategoryPage from './pages/AuditCategoryPage'
 import AuditLevelPage from './pages/AuditLevelPage'
@@ -9,6 +10,15 @@ import AuditingAuthorityPage from './pages/AuditingAuthorityPage'
 import AuditReferenceTypePage from './pages/AuditReferenceTypePage'
 import AuditStatusPage from './pages/AuditStatusPage'
 import AuditRegisterPage from './pages/AuditRegisterPage'
+import AmcRegisterPage from './pages/AmcRegisterPage'
+import PrpoTransactionsPage from './pages/PrpoTransactionsPage'
+import RepairsRegisterPage from './pages/RepairsRegisterPage'
+import RunHoursPage from './pages/RunHoursPage'
+import KpiTargetPage from './pages/KpiTargetPage'
+import HorizontalDeploymentPage from './pages/HorizontalDeploymentPage'
+import KpiDashboardPage from './pages/KpiDashboardPage'
+import KpiSetupPage from './pages/KpiSetupPage'
+import ReorderReportPage from './pages/ReorderReportPage'
 import AuditSetupPage from './pages/AuditSetupPage'
 import LorrRegisterPage from './pages/LorrRegisterPage'
 import LorrCategoryPage from './pages/LorrCategoryPage'
@@ -17,6 +27,7 @@ import LorrSetupPage from './pages/LorrSetupPage'
 import PokaYokeDetailsPage from './pages/PokaYokeDetailsPage'
 import PokaYokeTypePage from './pages/PokaYokeTypePage'
 import EquipmentSchedulingPage from './pages/EquipmentSchedulingPage'
+import MyAssignmentsPage from './pages/MyAssignmentsPage'
 import SchedulingCalendarPage from './pages/SchedulingCalendarPage'
 import EmployeeCalendarPage from './pages/EmployeeCalendarPage'
 import PMSchedulingPage from './pages/PMSchedulingPage'
@@ -28,8 +39,11 @@ import ChecklistDetailPage from './pages/ChecklistDetailPage'
 import ChecklistHeaderPage from './pages/ChecklistHeaderPage'
 import ChecklistSetupPage from './pages/ChecklistSetupPage'
 import CompanyPage from './pages/CompanyPage'
+import CostCenterPage from './pages/CostCenterPage'
 import CriticalityPage from './pages/CriticalityPage'
 import CustomerPage from './pages/CustomerPage'
+import CurrencyRatePage from './pages/CurrencyRatePage'
+import ExpenseCategoryPage from './pages/ExpenseCategoryPage'
 import ProgramPage from './pages/ProgramPage'
 import ProductTypePage from './pages/ProductTypePage'
 import ProductPage from './pages/ProductPage'
@@ -67,8 +81,12 @@ import MaterialSetupPage from './pages/MaterialSetupPage'
 import MaterialUomPage from './pages/MaterialUomPage'
 import ParamConfigPage from './pages/ParamConfigPage'
 import PlantPage from './pages/PlantPage'
+import PrpoModulePage from './pages/PrpoModulePage'
+import PurchaseAccountPage from './pages/PurchaseAccountPage'
 import RcMethodPage from './pages/RcMethodPage'
+import ReasonPage from './pages/ReasonPage'
 import RootCausePage from './pages/RootCausePage'
+import RoutePage from './pages/RoutePage'
 import SparesApprovalPage from './pages/SparesApprovalPage'
 import SparesConfigPage from './pages/SparesConfigPage'
 import StockReportPage from './pages/StockReportPage'
@@ -86,6 +104,115 @@ import StationPage from './pages/StationPage'
 import SubDepartmentPage from './pages/SubDepartmentPage'
 import './App.css'
 
+// menuUrl must match Web_Application_Menu_Url in M_SA_Web_Application_Menus exactly - that's what
+// /api/rbac/my-access resolves against (RouteGuard checks it per route, Layout's sidebar checks
+// the same key per nav item). null = always reachable regardless of role (Dashboard only - the
+// safe landing spot for an employee with no role assigned yet). Several routes intentionally
+// share one key with a sibling page (e.g. every LORR setup master shares 'LORR_Setup') where
+// splitting them into separate permissions wouldn't reflect a real distinct capability - matches
+// the existing "Sub Department under Department" dual-access convention already used elsewhere.
+const routes: { path: string; menuUrl: string | null; element: React.ReactNode }[] = [
+  { path: '/dashboard', menuUrl: null, element: <DashboardPage /> },
+  { path: '/masters/companies', menuUrl: 'Company', element: <CompanyPage /> },
+  { path: '/masters/plants', menuUrl: 'Plant', element: <PlantPage /> },
+  { path: '/masters/departments', menuUrl: 'Department', element: <DepartmentPage /> },
+  { path: '/masters/subdepartments', menuUrl: 'SubDepartment', element: <SubDepartmentPage /> },
+  { path: '/masters/employees', menuUrl: 'Employee_Master', element: <EmployeePage /> },
+  { path: '/masters/employees/setup', menuUrl: 'Employee_Master', element: <EmployeeSetupPage /> },
+  { path: '/masters/grades', menuUrl: 'Employee_Grade', element: <GradePage /> },
+  { path: '/masters/designations', menuUrl: 'Employee_Designation', element: <DesignationPage /> },
+  { path: '/masters/categories', menuUrl: 'Employee_Category', element: <CategoryPage /> },
+  { path: '/masters/cells', menuUrl: 'CellMaster', element: <CellPage /> },
+  { path: '/masters/shifts', menuUrl: 'Shift_Master', element: <ShiftPage /> },
+  { path: '/masters/equipment/setup', menuUrl: 'Equipment', element: <EquipSetupPage /> },
+  { path: '/masters/equipment-types', menuUrl: 'TypeMaster', element: <EquipmentTypePage /> },
+  { path: '/masters/criticality', menuUrl: 'CriticalityMaster', element: <CriticalityPage /> },
+  { path: '/masters/equipment-groups', menuUrl: 'GroupMaster', element: <EquipmentGroupPage /> },
+  { path: '/masters/equipment-subunits', menuUrl: 'SubUnits', element: <EquipmentSubUnitPage /> },
+  { path: '/masters/locations', menuUrl: 'Location_Master', element: <LocationPage /> },
+  { path: '/masters/equipment-parameters', menuUrl: 'EquipmentParameterMaster', element: <EquipmentParameterPage /> },
+  { path: '/masters/equipment', menuUrl: 'Equipment', element: <EquipmentPage /> },
+  { path: '/masters/document-categories', menuUrl: 'DMS_Config', element: <DocumentCategoryPage /> },
+  { path: '/masters/equipment-parameter-config', menuUrl: 'EquipmentParameterConfiguration', element: <ParamConfigPage /> },
+  { path: '/masters/vendors', menuUrl: 'VendorMaster', element: <VendorPage /> },
+  { path: '/masters/vendors/setup', menuUrl: 'VendorMaster', element: <VendorSetupPage /> },
+  { path: '/masters/vendor-types', menuUrl: 'VendorTypeMaster', element: <VendorTypePage /> },
+  { path: '/masters/vendor-categories', menuUrl: 'VendorCategoryMaster', element: <VendorCategoryPage /> },
+  { path: '/masters/vendor-ratings', menuUrl: 'VendorRatingMaster', element: <VendorRatingPage /> },
+  { path: '/masters/prpo', menuUrl: 'Procurement_Setup', element: <PrpoModulePage /> },
+  { path: '/masters/cost-centers', menuUrl: 'Procurement_Setup', element: <CostCenterPage /> },
+  { path: '/masters/expense-categories', menuUrl: 'Procurement_Setup', element: <ExpenseCategoryPage /> },
+  { path: '/masters/purchase-accounts', menuUrl: 'Procurement_Setup', element: <PurchaseAccountPage /> },
+  { path: '/masters/reasons', menuUrl: 'Procurement_Setup', element: <ReasonPage /> },
+  { path: '/masters/prpo-routes', menuUrl: 'Procurement_Setup', element: <RoutePage /> },
+  { path: '/masters/currency-rates', menuUrl: 'Procurement_Setup', element: <CurrencyRatePage /> },
+  { path: '/masters/item-colours', menuUrl: 'MaterialColourMaster', element: <ItemColourPage /> },
+  { path: '/masters/item-classes', menuUrl: 'MaterialClassMaster', element: <ItemClassPage /> },
+  { path: '/masters/item-categories', menuUrl: 'MaterialCategoryMaster', element: <ItemCategoryPage /> },
+  { path: '/masters/item-groups', menuUrl: 'MaterialGroupMaster', element: <ItemGroupPage /> },
+  { path: '/masters/item-types', menuUrl: 'MaterialTypeMaster', element: <ItemTypePage /> },
+  { path: '/masters/material-uom', menuUrl: 'MaterialUOMMaster', element: <MaterialUomPage /> },
+  { path: '/masters/transaction-types', menuUrl: 'TransactionTypeMaster', element: <TransactionTypePage /> },
+  { path: '/masters/storage-locations', menuUrl: 'StorageLocationMaster', element: <StorageLocationPage /> },
+  { path: '/masters/materials', menuUrl: 'MaterialMaster', element: <MaterialPage /> },
+  { path: '/masters/materials/setup', menuUrl: 'MaterialMaster', element: <MaterialSetupPage /> },
+  { path: '/masters/equipment-spares-config', menuUrl: 'EquipmentPartMapping', element: <SparesConfigPage /> },
+  { path: '/masters/material-inward', menuUrl: 'MaterialInward', element: <MaterialInwardPage /> },
+  { path: '/masters/material-outward', menuUrl: 'MaterialOutward', element: <MaterialOutwardPage /> },
+  { path: '/masters/spares-approval', menuUrl: 'Spares_Request_Report', element: <SparesApprovalPage /> },
+  { path: '/masters/stock-report', menuUrl: 'Stock_Report', element: <StockReportPage /> },
+  { path: '/masters/inout-report', menuUrl: 'InOut_Report', element: <InOutReportPage /> },
+  { path: '/masters/fault-structure', menuUrl: 'Fault_Master', element: <FaultStructurePage /> },
+  { path: '/masters/failure-types', menuUrl: 'Failure_Master', element: <FailureTypePage /> },
+  { path: '/masters/root-causes', menuUrl: 'RouteCause_Master', element: <RootCausePage /> },
+  { path: '/masters/rc-methods', menuUrl: 'RC_method', element: <RcMethodPage /> },
+  { path: '/masters/maintenance-types', menuUrl: 'Monitoring_status', element: <MaintenanceTypePage /> },
+  { path: '/masters/maintenance/setup', menuUrl: 'Monitoring_status', element: <MaintenanceSetupPage /> },
+  { path: '/breakdowns', menuUrl: 'Breakdown_Entry', element: <BreakdownEntryPage /> },
+  { path: '/masters/skills', menuUrl: 'Skill_Master', element: <SkillPage /> },
+  { path: '/masters/stations', menuUrl: 'Station_Master', element: <StationPage /> },
+  { path: '/masters/checklists', menuUrl: 'Checklist_header', element: <ChecklistHeaderPage /> },
+  { path: '/masters/checklists/setup', menuUrl: 'Checklist_header', element: <ChecklistSetupPage /> },
+  { path: '/masters/checklists/items', menuUrl: 'Checklist_header', element: <ChecklistDetailPage /> },
+  { path: '/masters/checking-methods', menuUrl: 'Checking_method', element: <CheckingMethodPage /> },
+  { path: '/masters/activity-classes', menuUrl: 'Activity_CI', element: <ActivityClassPage /> },
+  { path: '/masters/audit-setup', menuUrl: 'Audit_Setup', element: <AuditSetupPage /> },
+  { path: '/masters/audit-categories', menuUrl: 'Audit_Setup', element: <AuditCategoryPage /> },
+  { path: '/masters/audit-levels', menuUrl: 'Audit_Setup', element: <AuditLevelPage /> },
+  { path: '/masters/audit-types', menuUrl: 'Audit_Setup', element: <AuditTypePage /> },
+  { path: '/masters/auditing-authorities', menuUrl: 'Audit_Setup', element: <AuditingAuthorityPage /> },
+  { path: '/masters/customers', menuUrl: 'Customer', element: <CustomerPage /> },
+  { path: '/masters/programs', menuUrl: 'ProgramMaster', element: <ProgramPage /> },
+  { path: '/masters/product-types', menuUrl: 'Producttype_master', element: <ProductTypePage /> },
+  { path: '/masters/products', menuUrl: 'Product_master', element: <ProductPage /> },
+  { path: '/masters/moulds', menuUrl: 'Module_master', element: <MouldPage /> },
+  { path: '/audit-register', menuUrl: 'Audit_Register', element: <AuditRegisterPage /> },
+  { path: '/amc-register', menuUrl: 'AMC_Register', element: <AmcRegisterPage /> },
+  { path: '/prpo', menuUrl: 'PRPO_Transactions', element: <PrpoTransactionsPage /> },
+  { path: '/repairs', menuUrl: 'Repairs_Register', element: <RepairsRegisterPage /> },
+  { path: '/masters/run-hours', menuUrl: 'KPI_Setup', element: <RunHoursPage /> },
+  { path: '/masters/kpi-targets', menuUrl: 'KPI_Setup', element: <KpiTargetPage /> },
+  { path: '/masters/horizontal-deployment', menuUrl: 'Horizontal_Deployment', element: <HorizontalDeploymentPage /> },
+  { path: '/kpi-dashboard', menuUrl: 'KPI_Dashboard', element: <KpiDashboardPage /> },
+  { path: '/kpi-dashboard/setup', menuUrl: 'KPI_Setup', element: <KpiSetupPage /> },
+  { path: '/masters/reorder-report', menuUrl: 'Reorder_Report', element: <ReorderReportPage /> },
+  { path: '/masters/audit-reference-types', menuUrl: 'Audit_Setup', element: <AuditReferenceTypePage /> },
+  { path: '/masters/audit-statuses', menuUrl: 'Audit_Setup', element: <AuditStatusPage /> },
+  { path: '/lorr', menuUrl: 'LORR_Register', element: <LorrRegisterPage /> },
+  { path: '/masters/lorr/setup', menuUrl: 'LORR_Setup', element: <LorrSetupPage /> },
+  { path: '/masters/lorr-categories', menuUrl: 'LORR_Setup', element: <LorrCategoryPage /> },
+  { path: '/masters/lorr-frequencies', menuUrl: 'LORR_Setup', element: <LorrFrequencyPage /> },
+  { path: '/pokayoke', menuUrl: 'PokaYoke_Register', element: <PokaYokeDetailsPage /> },
+  { path: '/masters/pokayoke-types', menuUrl: 'PokaYoke_Setup', element: <PokaYokeTypePage /> },
+  { path: '/planned-maintainance', menuUrl: 'Equipment_Scheduling_CI', element: <EquipmentSchedulingPage /> },
+  { path: '/my-assignments', menuUrl: 'My_Assignments', element: <MyAssignmentsPage /> },
+  { path: '/planned-maintainance/scheduling-calendar', menuUrl: 'mgnar_calender', element: <SchedulingCalendarPage /> },
+  { path: '/planned-maintainance/employee-calendar', menuUrl: 'emp_calender', element: <EmployeeCalendarPage /> },
+  { path: '/masters/pm-scheduling', menuUrl: 'Preventive_Maintenance', element: <PMSchedulingPage /> },
+  { path: '/masters/pm-scheduling/items', menuUrl: 'Preventive_Maintenance', element: <PMScheduleDetailsPage /> },
+  { path: '/admin/security', menuUrl: 'Security_Admin', element: <SecurityPage /> },
+]
+
 function App() {
   const [auth, setAuth] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('cmms-auth') : null))
 
@@ -95,88 +222,13 @@ function App() {
         <Route path="/login" element={<LoginPage onLogin={(employee) => setAuth(JSON.stringify(employee))} />} />
         <Route element={<Layout />}>
           <Route path="/" element={auth ? <Navigate to="/dashboard" replace /> : <Navigate to="/login" replace />} />
-          <Route path="/dashboard" element={auth ? <DashboardPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/companies" element={auth ? <CompanyPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/plants" element={auth ? <PlantPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/departments" element={auth ? <DepartmentPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/subdepartments" element={auth ? <SubDepartmentPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/employees" element={auth ? <EmployeePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/employees/setup" element={auth ? <EmployeeSetupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/grades" element={auth ? <GradePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/designations" element={auth ? <DesignationPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/categories" element={auth ? <CategoryPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/cells" element={auth ? <CellPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/shifts" element={auth ? <ShiftPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/equipment/setup" element={auth ? <EquipSetupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/equipment-types" element={auth ? <EquipmentTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/criticality" element={auth ? <CriticalityPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/equipment-groups" element={auth ? <EquipmentGroupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/equipment-subunits" element={auth ? <EquipmentSubUnitPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/locations" element={auth ? <LocationPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/equipment-parameters" element={auth ? <EquipmentParameterPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/equipment" element={auth ? <EquipmentPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/document-categories" element={auth ? <DocumentCategoryPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/equipment-parameter-config" element={auth ? <ParamConfigPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/vendors" element={auth ? <VendorPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/vendors/setup" element={auth ? <VendorSetupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/vendor-types" element={auth ? <VendorTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/vendor-categories" element={auth ? <VendorCategoryPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/vendor-ratings" element={auth ? <VendorRatingPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/item-colours" element={auth ? <ItemColourPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/item-classes" element={auth ? <ItemClassPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/item-categories" element={auth ? <ItemCategoryPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/item-groups" element={auth ? <ItemGroupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/item-types" element={auth ? <ItemTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/material-uom" element={auth ? <MaterialUomPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/transaction-types" element={auth ? <TransactionTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/storage-locations" element={auth ? <StorageLocationPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/materials" element={auth ? <MaterialPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/materials/setup" element={auth ? <MaterialSetupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/equipment-spares-config" element={auth ? <SparesConfigPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/material-inward" element={auth ? <MaterialInwardPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/material-outward" element={auth ? <MaterialOutwardPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/spares-approval" element={auth ? <SparesApprovalPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/stock-report" element={auth ? <StockReportPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/inout-report" element={auth ? <InOutReportPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/fault-structure" element={auth ? <FaultStructurePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/failure-types" element={auth ? <FailureTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/root-causes" element={auth ? <RootCausePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/rc-methods" element={auth ? <RcMethodPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/maintenance-types" element={auth ? <MaintenanceTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/maintenance/setup" element={auth ? <MaintenanceSetupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/breakdowns" element={auth ? <BreakdownEntryPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/skills" element={auth ? <SkillPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/stations" element={auth ? <StationPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/checklists" element={auth ? <ChecklistHeaderPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/checklists/setup" element={auth ? <ChecklistSetupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/checklists/items" element={auth ? <ChecklistDetailPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/checking-methods" element={auth ? <CheckingMethodPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/activity-classes" element={auth ? <ActivityClassPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/audit-setup" element={auth ? <AuditSetupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/audit-categories" element={auth ? <AuditCategoryPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/audit-levels" element={auth ? <AuditLevelPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/audit-types" element={auth ? <AuditTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/auditing-authorities" element={auth ? <AuditingAuthorityPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/customers" element={auth ? <CustomerPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/programs" element={auth ? <ProgramPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/product-types" element={auth ? <ProductTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/products" element={auth ? <ProductPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/moulds" element={auth ? <MouldPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/audit-register" element={auth ? <AuditRegisterPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/audit-reference-types" element={auth ? <AuditReferenceTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/audit-statuses" element={auth ? <AuditStatusPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/lorr-register" element={auth ? <LorrRegisterPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/lorr/setup" element={auth ? <LorrSetupPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/lorr-categories" element={auth ? <LorrCategoryPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/lorr-frequencies" element={auth ? <LorrFrequencyPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/pokayoke" element={auth ? <PokaYokeDetailsPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/pokayoke-types" element={auth ? <PokaYokeTypePage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/equipment-scheduling" element={auth ? <EquipmentSchedulingPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/scheduling-calendar" element={auth ? <SchedulingCalendarPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/employee-calendar" element={auth ? <EmployeeCalendarPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/pm-scheduling" element={auth ? <PMSchedulingPage /> : <Navigate to="/login" replace />} />
-          <Route path="/masters/pm-scheduling/items" element={auth ? <PMScheduleDetailsPage /> : <Navigate to="/login" replace />} />
-          <Route path="/admin/security" element={auth ? <SecurityPage /> : <Navigate to="/login" replace />} />
+          {routes.map((r) => (
+            <Route
+              key={r.path}
+              path={r.path}
+              element={auth ? <RouteGuard menuUrl={r.menuUrl}>{r.element}</RouteGuard> : <Navigate to="/login" replace />}
+            />
+          ))}
         </Route>
       </Routes>
     </BrowserRouter>

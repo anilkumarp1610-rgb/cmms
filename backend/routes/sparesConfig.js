@@ -38,13 +38,38 @@ const FROM_JOIN = `
 `;
 
 router.get('/', async (req, res) => {
+  const { equipment_id } = req.query;
+
   try {
     const pool = await getPool();
-    const result = await pool.request().query(`SELECT TOP 300 ${SELECT_FIELDS} ${FROM_JOIN} ORDER BY c.Equipment_Item_Config_Id DESC`);
+    const request = pool.request();
+
+    if (equipment_id) {
+      request.input('equipment_id', sql.Int, equipment_id);
+      const result = await request.query(
+        `SELECT ${SELECT_FIELDS} ${FROM_JOIN} WHERE c.Equipment_Id = @equipment_id ORDER BY c.Equipment_Item_Config_Id DESC`
+      );
+      return res.json(result.recordset);
+    }
+
+    const result = await request.query(`SELECT TOP 300 ${SELECT_FIELDS} ${FROM_JOIN} ORDER BY c.Equipment_Item_Config_Id DESC`);
     res.json(result.recordset);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to fetch spares configuration' });
+  }
+});
+
+// Spare mapping counts per equipment, for the Equipment Master grid-row badge.
+router.get('/counts', async (req, res) => {
+  try {
+    const pool = await getPool();
+    const result = await pool.request()
+      .query('SELECT Equipment_Id AS entity_id, COUNT(*) AS count FROM C_Equipment_Item_Config_Details GROUP BY Equipment_Id');
+    res.json(result.recordset);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to fetch spares counts' });
   }
 });
 
@@ -53,6 +78,14 @@ router.post('/', async (req, res) => {
 
   try {
     const pool = await getPool();
+
+    const duplicate = await pool.request()
+      .input('equipment_id', sql.Int, equipment_id)
+      .input('item_id', sql.Int, item_id)
+      .query('SELECT TOP 1 Equipment_Item_Config_Id FROM C_Equipment_Item_Config_Details WHERE Equipment_Id = @equipment_id AND Item_Id = @item_id');
+    if (duplicate.recordset.length) {
+      return res.status(400).json({ message: 'This item is already mapped to this equipment' });
+    }
 
     let equipmentTypeId = null;
     if (equipment_id) {
@@ -91,6 +124,15 @@ router.put('/:id', async (req, res) => {
 
   try {
     const pool = await getPool();
+
+    const duplicate = await pool.request()
+      .input('id', sql.Int, id)
+      .input('equipment_id', sql.Int, equipment_id)
+      .input('item_id', sql.Int, item_id)
+      .query('SELECT TOP 1 Equipment_Item_Config_Id FROM C_Equipment_Item_Config_Details WHERE Equipment_Id = @equipment_id AND Item_Id = @item_id AND Equipment_Item_Config_Id <> @id');
+    if (duplicate.recordset.length) {
+      return res.status(400).json({ message: 'This item is already mapped to this equipment' });
+    }
 
     let equipmentTypeId = null;
     if (equipment_id) {

@@ -5,6 +5,7 @@ import { ArrowLeft, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import StatusSwitch from '../components/StatusSwitch'
 
 type Department = { id: number; department_name?: string; department_code?: string }
 type SubDepartment = { id: number; sub_department_name?: string; sub_department_code?: string; department_id?: number; status?: string }
@@ -22,6 +23,7 @@ export default function SubDepartmentPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const [searchTerm, setSearchTerm] = useState('')
 
   const loadData = async () => {
     setLoading(true)
@@ -46,10 +48,23 @@ export default function SubDepartmentPage() {
   }, [])
 
   const scopedDepartment = departments.find((department) => String(department.id) === scopedDepartmentId)
-  const visibleSubDepartments = scopedDepartmentId
-    ? subDepartments.filter((subDepartment) => String(subDepartment.department_id) === scopedDepartmentId)
-    : subDepartments
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(visibleSubDepartments, 25)
+  const visibleSubDepartments = subDepartments.filter((subDepartment) => {
+    if (scopedDepartmentId && String(subDepartment.department_id) !== scopedDepartmentId) return false
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [
+        subDepartment.sub_department_code,
+        subDepartment.sub_department_name,
+        departments.find((department) => department.id === subDepartment.department_id)?.department_name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(visibleSubDepartments, 25)
 
   const openCreate = () => {
     setEditingId(null)
@@ -137,7 +152,12 @@ export default function SubDepartmentPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search sub-department" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search sub-department"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? <p className="text-sm text-slate-500">Loading...</p> : (
           <div className="overflow-x-auto">
@@ -170,7 +190,7 @@ export default function SubDepartmentPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -192,10 +212,7 @@ export default function SubDepartmentPage() {
                 <option value="">Select Department</option>
                 {departments.map((department) => <option key={department.id} value={department.id}>{department.department_name || department.department_code}</option>)}
               </select>
-              <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+              <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
             </div>
             <DialogFooter>
               <button type="button" onClick={() => setDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>

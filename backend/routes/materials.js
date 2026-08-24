@@ -1,8 +1,24 @@
 const express = require('express');
 const router = express.Router();
 const sql = require('mssql');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
 
 const APP_ID = 'Reydel01';
+const UPLOAD_ROOT = path.join(__dirname, '..', 'uploads', 'items');
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
+    cb(null, UPLOAD_ROOT);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname);
+    cb(null, `${req.params.id}_${Date.now()}${ext}`);
+  },
+});
+const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 } });
 
 // m_mm_items_master has ~35 columns; we expose the fields actually used in the UI and
 // default the rest (QAD/AOI/Engineering-level/inspection/program-id etc. - all NOT NULL
@@ -46,7 +62,14 @@ const SELECT_FIELDS = `
   m.ReOrder_Level_Qty AS reorder_level_qty,
   m.ReOrder_Level AS reorder_level,
   m.Lead_Time_Weeks AS lead_time_weeks,
-  CASE WHEN m.Item_Active = 1 THEN 'Active' ELSE 'Inactive' END AS status
+  m.Inspection_Reqd AS inspection_reqd,
+  CASE WHEN m.Is_Shelf_Life = 'Y' THEN 1 ELSE 0 END AS is_shelf_life,
+  m.Number_Of_Days AS number_of_days,
+  m.Packaging_Details AS packaging_details,
+  m.Storage_Instruction AS storage_instruction,
+  m.Item_Photograph AS item_photograph,
+  CASE WHEN m.Item_Active = 1 THEN 'Active' ELSE 'Inactive' END AS status,
+  (SELECT COUNT(*) FROM C_MM_Vendor_Item_Mapping_Details WHERE Item_Id = m.Item_Id AND Active = 1) AS vendor_mapping_count
 `;
 
 const FROM_JOIN = `
@@ -61,17 +84,28 @@ const FROM_JOIN = `
 `;
 
 router.get('/', async (req, res) => {
-  const { search } = req.query;
+  const { search, equipment_id } = req.query;
   const limit = Math.min(Number(req.query.limit) || 300, 500);
 
   try {
     const pool = await getPool();
     const request = pool.request();
-    let where = '';
+    const conditions = [];
+
     if (search) {
       request.input('search', sql.VarChar, `%${search}%`);
-      where = `WHERE m.Item_Name LIKE @search OR m.Item_Code LIKE @search OR m.Reydel_Code LIKE @search OR m.Reydel_Part_No LIKE @search`;
+      conditions.push(`(m.Item_Name LIKE @search OR m.Item_Code LIKE @search OR m.Reydel_Code LIKE @search OR m.Reydel_Part_No LIKE @search)`);
     }
+
+    // Scoped picker for Equipment Spares Config: only active items not already mapped
+    // to this equipment (mirrors the exact exclusion query the client provided).
+    if (equipment_id) {
+      request.input('equipment_id', sql.Int, equipment_id);
+      conditions.push(`m.Item_Active = 1`);
+      conditions.push(`m.Item_Id NOT IN (SELECT Item_Id FROM C_Equipment_Item_Config_Details WHERE Equipment_Id = @equipment_id)`);
+    }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const result = await request.query(`SELECT TOP ${limit} ${SELECT_FIELDS} ${FROM_JOIN} ${where} ORDER BY m.Item_Id DESC`);
     res.json(result.recordset);
   } catch (error) {
@@ -106,6 +140,11 @@ const bindFields = (request, b) => {
     .input('reorder_level_qty', sql.Int, b.reorder_level_qty ? Number(b.reorder_level_qty) : 0)
     .input('reorder_level', sql.Int, b.reorder_level ? Number(b.reorder_level) : 0)
     .input('lead_time_weeks', sql.Int, b.lead_time_weeks ? Number(b.lead_time_weeks) : 0)
+    .input('inspection_reqd', sql.Bit, b.inspection_reqd ? 1 : 0)
+    .input('is_shelf_life', sql.VarChar, b.is_shelf_life ? 'Y' : 'N')
+    .input('number_of_days', sql.Float, b.number_of_days ? Number(b.number_of_days) : 0)
+    .input('packaging_details', sql.VarChar, b.packaging_details || '')
+    .input('storage_instruction', sql.VarChar, b.storage_instruction || '')
     .input('active', sql.Bit, b.status === 'Inactive' ? 0 : 1);
 };
 
@@ -126,6 +165,7 @@ router.post('/', async (req, res) => {
         Item_SrNo, Reydel_Code, Reydel_Part_No, Supplier_Part_No, QAD_Code, Item_Desc, Item_Specification, AOI_Ref_No,
         Engineering_Level_Date, Min_Stock_Qty, Max_Stock_Qty, ReOrder_Level_Qty, ReOrder_Level, Lead_Time_Weeks,
         Item_Make, Item_Model, Vendor_Id, Company_Application_Id, Item_Active, Inspection_Reqd, Item_Category,
+        Is_Shelf_Life, Number_Of_Days, Packaging_Details, Storage_Instruction,
         CreatedBy, Dt_Created
       )
       OUTPUT INSERTED.Item_Id AS id
@@ -133,7 +173,8 @@ router.post('/', async (req, res) => {
         @name, @code, @colour_id, @class_id, NULL, @group_id, @type_id, @uom_id, 0,
         @sr_no, @reydel_code, @reydel_part_no, @supplier_part_no, '', @desc, '', '',
         '', @min_stock_qty, @max_stock_qty, @reorder_level_qty, @reorder_level, @lead_time_weeks,
-        @make, @model, @vendor_id, @app_id, @active, 0, @category_id,
+        @make, @model, @vendor_id, @app_id, @active, @inspection_reqd, @category_id,
+        @is_shelf_life, @number_of_days, @packaging_details, @storage_instruction,
         @created_by, GETDATE()
       )
     `);
@@ -166,6 +207,8 @@ router.put('/:id', async (req, res) => {
         Item_SrNo = @sr_no, Reydel_Code = @reydel_code, Reydel_Part_No = @reydel_part_no, Supplier_Part_No = @supplier_part_no,
         Item_Desc = @desc, Item_Make = @make, Item_Model = @model, Min_Stock_Qty = @min_stock_qty, Max_Stock_Qty = @max_stock_qty,
         ReOrder_Level_Qty = @reorder_level_qty, ReOrder_Level = @reorder_level, Lead_Time_Weeks = @lead_time_weeks,
+        Inspection_Reqd = @inspection_reqd, Is_Shelf_Life = @is_shelf_life, Number_Of_Days = @number_of_days,
+        Packaging_Details = @packaging_details, Storage_Instruction = @storage_instruction,
         Item_Active = @active, ModifiedBy = @modified_by, Dt_Modified = GETDATE()
       WHERE Item_Id = @id
     `);
@@ -191,6 +234,75 @@ router.delete('/:id', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to delete material' });
+  }
+});
+
+// Status-only toggle for the grid's inline switch - touches nothing but Item_Active
+// (the other NOT NULL FK columns on this table don't need re-sending).
+router.patch('/:id/status', async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+
+  try {
+    const pool = await getPool();
+    await pool.request()
+      .input('id', sql.Int, id)
+      .input('active', sql.Bit, status === 'Inactive' ? 0 : 1)
+      .input('modified_by', sql.Int, req.user.id)
+      .query('UPDATE m_mm_items_master SET Item_Active = @active, ModifiedBy = @modified_by, Dt_Modified = GETDATE() WHERE Item_Id = @id');
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to update status' });
+  }
+});
+
+router.post('/:id/photograph', (req, res) => {
+  upload.single('file')(req, res, async (err) => {
+    if (err) {
+      return res.status(400).json({ message: err.message });
+    }
+    if (!req.file) {
+      return res.status(400).json({ message: 'A file is required' });
+    }
+
+    const { id } = req.params;
+    try {
+      const pool = await getPool();
+      const relativePath = `items/${req.file.filename}`;
+      await pool.request()
+        .input('id', sql.Int, id)
+        .input('path', sql.VarChar, relativePath)
+        .input('modified_by', sql.Int, req.user.id)
+        .query('UPDATE m_mm_items_master SET Item_Photograph = @path, ModifiedBy = @modified_by, Dt_Modified = GETDATE() WHERE Item_Id = @id');
+      res.status(201).json({ item_photograph: relativePath });
+    } catch (error) {
+      console.error(error);
+      fs.unlink(req.file.path, () => {});
+      res.status(500).json({ message: 'Unable to save item photograph' });
+    }
+  });
+});
+
+router.get('/:id/photograph', async (req, res) => {
+  const { id } = req.params;
+  try {
+    const pool = await getPool();
+    const result = await pool.request().input('id', sql.Int, id).query('SELECT Item_Photograph AS path FROM m_mm_items_master WHERE Item_Id = @id');
+    const relativePath = result.recordset[0]?.path;
+    if (!relativePath) {
+      return res.status(404).json({ message: 'No photograph on file' });
+    }
+
+    const uploadsRoot = path.join(__dirname, '..', 'uploads');
+    const filePath = path.join(uploadsRoot, relativePath);
+    if (!filePath.startsWith(uploadsRoot) || !fs.existsSync(filePath)) {
+      return res.status(404).json({ message: 'File not found on disk' });
+    }
+    res.sendFile(filePath);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to fetch item photograph' });
   }
 });
 

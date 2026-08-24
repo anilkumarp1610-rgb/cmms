@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
 import { Link } from 'react-router-dom'
-import { Filter, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Check, Filter, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
@@ -11,8 +11,6 @@ type Equipment = { id: number; equipment_name?: string }
 type Frequency = { id: number; name?: string }
 type MaintenanceType = { id: number; maintenance_type_name?: string }
 type Employee = { id: number; employee_name?: string }
-type Shift = { id: number; shift_name?: string }
-type RootCause = { id: number; root_cause_name?: string }
 type Week = { id: number; name?: string; year?: number; sunday_date?: string; month_name?: string }
 
 type ScheduleEntry = {
@@ -47,15 +45,16 @@ type ScheduleEntry = {
 
 const STATUS_OPTIONS = ['Planned', 'Assigned', 'Rescheduled and Assigned', 'ReAssigned', 'Rescheduled and ReAssigned', 'Resolved', 'Closed']
 
+// Deliberately just Scheduling + Assignment fields. Execution Details (Start/End date-time-shift,
+// Down Time) and Root Cause & Corrective Action moved exclusively to My Assignments (2026-08-23,
+// client-clarified workflow): 1. create the entry here, 2. assign it here, 3. it shows up in the
+// assignee's My Assignments, 4. the assignee enters execution details there. This screen no longer
+// touches those fields at all — see MyAssignmentsPage.tsx.
 const emptyForm = {
   cell_id: '', equipment_id: '', frequency_id: '', maintenance_type_id: '', status: 'Planned',
   assign_date: '', year: '', week_id: '', class_group: '', priority: '',
-  assign_to_employee_id: '', assign_desc: '',
-  pre_alert_date: '', attended_date: '', completed_date: '', closed_date: '',
+  assign_to_employee_id: '', assign_desc: '', pre_alert_date: '',
   checklist_reqd: false, checklist_updated: false,
-  observation_desc: '', start_date: '', start_time: '', start_shift_id: '',
-  end_date: '', end_time: '', end_shift_id: '', down_time: '',
-  root_cause_id: '', rc_desc: '', corrective_action_desc: '',
 }
 
 const emptyFilters = {
@@ -79,8 +78,6 @@ export default function EquipmentSchedulingPage() {
   const [frequencies, setFrequencies] = useState<Frequency[]>([])
   const [maintenanceTypes, setMaintenanceTypes] = useState<MaintenanceType[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
-  const [shifts, setShifts] = useState<Shift[]>([])
-  const [rootCauses, setRootCauses] = useState<RootCause[]>([])
   const [years, setYears] = useState<number[]>([])
   const [weeks, setWeeks] = useState<Week[]>([])
   const [filterWeeks, setFilterWeeks] = useState<Week[]>([])
@@ -90,6 +87,8 @@ export default function EquipmentSchedulingPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
   const [searchTerm, setSearchTerm] = useState('')
+  const [activeStep, setActiveStep] = useState<1 | 2>(1)
+  const [saving, setSaving] = useState(false)
 
   const [filterDialogOpen, setFilterDialogOpen] = useState(false)
   const [filters, setFilters] = useState(emptyFilters)
@@ -97,14 +96,12 @@ export default function EquipmentSchedulingPage() {
 
   const loadLookups = async () => {
     try {
-      const [cellRes, equipRes, freqRes, mtRes, empRes, shiftRes, rcRes, yearRes] = await Promise.all([
+      const [cellRes, equipRes, freqRes, mtRes, empRes, yearRes] = await Promise.all([
         apiFetch('/api/masters/cells'),
         apiFetch('/api/masters/equipment'),
         apiFetch('/api/masters/frequencies'),
         apiFetch('/api/masters/maintenance-types'),
         apiFetch('/api/masters/employees'),
-        apiFetch('/api/masters/shifts'),
-        apiFetch('/api/masters/root-causes'),
         apiFetch('/api/masters/calendar-weeks/years'),
       ])
       setCells(await cellRes.json())
@@ -112,8 +109,6 @@ export default function EquipmentSchedulingPage() {
       setFrequencies(await freqRes.json())
       setMaintenanceTypes(await mtRes.json())
       setEmployees(await empRes.json())
-      setShifts(await shiftRes.json())
-      setRootCauses(await rcRes.json())
       setYears(await yearRes.json())
     } catch (error) {
       // lookups are non-critical for the initial grid render
@@ -166,6 +161,7 @@ export default function EquipmentSchedulingPage() {
     setForm(emptyForm)
     setWeeks([])
     setMessage('')
+    setActiveStep(1)
     setDialogOpen(true)
   }
 
@@ -186,24 +182,11 @@ export default function EquipmentSchedulingPage() {
       assign_to_employee_id: item.assign_to_employee_id ? String(item.assign_to_employee_id) : '',
       assign_desc: item.assign_desc || '',
       pre_alert_date: item.pre_alert_date ? item.pre_alert_date.slice(0, 10) : '',
-      attended_date: item.attended_date ? item.attended_date.slice(0, 10) : '',
-      completed_date: item.completed_date ? item.completed_date.slice(0, 10) : '',
-      closed_date: item.closed_date ? item.closed_date.slice(0, 10) : '',
       checklist_reqd: Boolean(item.checklist_reqd),
       checklist_updated: Boolean(item.checklist_updated),
-      observation_desc: item.observation_desc || '',
-      start_date: item.start_date ? item.start_date.slice(0, 10) : '',
-      start_time: item.start_time || '',
-      start_shift_id: item.start_shift_id ? String(item.start_shift_id) : '',
-      end_date: item.end_date ? item.end_date.slice(0, 10) : '',
-      end_time: item.end_time || '',
-      end_shift_id: item.end_shift_id ? String(item.end_shift_id) : '',
-      down_time: item.down_time !== undefined && item.down_time !== null ? String(item.down_time) : '',
-      root_cause_id: item.root_cause_id ? String(item.root_cause_id) : '',
-      rc_desc: item.rc_desc || '',
-      corrective_action_desc: item.corrective_action_desc || '',
     })
     setMessage('')
+    setActiveStep(1)
     setDialogOpen(true)
   }
 
@@ -217,29 +200,47 @@ export default function EquipmentSchedulingPage() {
     setForm({ ...form, week_id: weekId, assign_date: week?.sunday_date ? week.sunday_date.slice(0, 10) : form.assign_date })
   }
 
+  // Step 1 (Scheduling) and Step 2 (Assignment) are two separate saves against the full-payload
+  // PUT/POST endpoint - editing an existing entry always fetches the current full record first and
+  // merges only this step's fields on top, so re-saving Step 1 (say, just fixing the Cell) can
+  // never wipe out Execution Details / Root Cause the assignee already entered via My Assignments.
+  // Same "fetch full, merge, submit full" safeguard used there.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setMessage('')
+    setSaving(true)
 
-    const payload = {
-      ...form,
+    const schedulingFields = {
       cell_id: form.cell_id ? Number(form.cell_id) : null,
       equipment_id: form.equipment_id ? Number(form.equipment_id) : null,
       frequency_id: form.frequency_id ? Number(form.frequency_id) : null,
       maintenance_type_id: form.maintenance_type_id ? Number(form.maintenance_type_id) : null,
       week_id: form.week_id ? Number(form.week_id) : null,
       priority: form.priority ? Number(form.priority) : null,
-      assign_to_employee_id: form.assign_to_employee_id ? Number(form.assign_to_employee_id) : null,
-      start_shift_id: form.start_shift_id ? Number(form.start_shift_id) : null,
-      end_shift_id: form.end_shift_id ? Number(form.end_shift_id) : null,
-      down_time: form.down_time ? Number(form.down_time) : null,
-      root_cause_id: form.root_cause_id ? Number(form.root_cause_id) : null,
+      status: form.status,
+      assign_date: form.assign_date,
+      year: form.year,
+      class_group: form.class_group,
     }
-
-    const url = editingId ? `/api/masters/equipment-scheduling/${editingId}` : '/api/masters/equipment-scheduling'
-    const method = editingId ? 'PUT' : 'POST'
+    const assignmentFields = {
+      assign_to_employee_id: form.assign_to_employee_id ? Number(form.assign_to_employee_id) : null,
+      assign_desc: form.assign_desc,
+      pre_alert_date: form.pre_alert_date,
+      checklist_reqd: form.checklist_reqd,
+      checklist_updated: form.checklist_updated,
+    }
+    const stepFields = activeStep === 1 ? schedulingFields : assignmentFields
 
     try {
+      let payload: Record<string, unknown> = stepFields
+      if (editingId) {
+        const fullRes = await apiFetch(`/api/masters/equipment-scheduling/${editingId}`)
+        const full = await fullRes.json()
+        payload = { ...full, ...stepFields }
+      }
+
+      const url = editingId ? `/api/masters/equipment-scheduling/${editingId}` : '/api/masters/equipment-scheduling'
+      const method = editingId ? 'PUT' : 'POST'
       const response = await apiFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
@@ -249,10 +250,21 @@ export default function EquipmentSchedulingPage() {
         setMessage('Unable to save scheduling entry')
         return
       }
-      setDialogOpen(false)
+
+      if (activeStep === 1) {
+        if (!editingId) {
+          const created = await response.json()
+          setEditingId(created.id)
+        }
+        setActiveStep(2)
+      } else {
+        setDialogOpen(false)
+      }
       loadEntries(searchTerm, filters)
     } catch (error) {
       setMessage('Unable to reach backend')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -290,7 +302,7 @@ export default function EquipmentSchedulingPage() {
     setFilterDialogOpen(false)
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(entries, 25)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(entries, 25)
 
   return (
     <div className="space-y-6">
@@ -309,8 +321,11 @@ export default function EquipmentSchedulingPage() {
               </span>
             ) : null}
           </button>
-          <Link to="/masters/scheduling-calendar" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
+          <Link to="/planned-maintainance/scheduling-calendar" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
             Calendar
+          </Link>
+          <Link to="/planned-maintainance/employee-calendar" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
+            My Calendar
           </Link>
           <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
             <Plus size={16} />
@@ -372,7 +387,7 @@ export default function EquipmentSchedulingPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -452,7 +467,34 @@ export default function EquipmentSchedulingPage() {
             <DialogHeader>
               <DialogTitle>{editingId ? 'Edit Scheduling Entry' : 'New Scheduling Entry'}</DialogTitle>
             </DialogHeader>
-            <div className="space-y-5">
+
+            <div className="mb-4 flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+              <button
+                type="button"
+                onClick={() => setActiveStep(1)}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+                  activeStep === 1 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {editingId ? <Check size={13} className="text-green-600" /> : null}
+                1. Scheduling
+              </button>
+              <button
+                type="button"
+                onClick={() => editingId && setActiveStep(2)}
+                disabled={!editingId}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
+                  activeStep === 2 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                2. Assignment
+              </button>
+            </div>
+            {!editingId ? (
+              <p className="mb-4 text-xs text-slate-400">Save the Scheduling step first — Assignment unlocks once the entry exists.</p>
+            ) : null}
+
+            <div className={activeStep === 1 ? 'space-y-5' : 'hidden'}>
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-slate-700">Scheduling</h3>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -513,9 +555,12 @@ export default function EquipmentSchedulingPage() {
                   </Field>
                 </div>
               </div>
+            </div>
 
+            <div className={activeStep === 2 ? 'space-y-5' : 'hidden'}>
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-slate-700">Assignment</h3>
+                <p className="mb-3 text-xs text-slate-400">Once assigned, this entry shows up in the assignee's My Assignments — they enter execution details there when the work is done.</p>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <Field label="Assigned To">
                     <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.assign_to_employee_id} onChange={(e) => setForm({ ...form, assign_to_employee_id: e.target.value })}>
@@ -525,15 +570,6 @@ export default function EquipmentSchedulingPage() {
                   </Field>
                   <Field label="Pre-Alert Date">
                     <input type="date" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.pre_alert_date} onChange={(e) => setForm({ ...form, pre_alert_date: e.target.value })} />
-                  </Field>
-                  <Field label="Attended Date">
-                    <input type="date" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.attended_date} onChange={(e) => setForm({ ...form, attended_date: e.target.value })} />
-                  </Field>
-                  <Field label="Completed Date">
-                    <input type="date" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.completed_date} onChange={(e) => setForm({ ...form, completed_date: e.target.value })} />
-                  </Field>
-                  <Field label="Closed Date">
-                    <input type="date" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.closed_date} onChange={(e) => setForm({ ...form, closed_date: e.target.value })} />
                   </Field>
                   <div className="flex items-end gap-4 pb-2">
                     <label className="flex items-center gap-2 text-sm">
@@ -552,67 +588,14 @@ export default function EquipmentSchedulingPage() {
                   </Field>
                 </div>
               </div>
-
-              <div>
-                <h3 className="mb-2 text-sm font-semibold text-slate-700">Execution Details</h3>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="Start Date">
-                    <input type="date" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
-                  </Field>
-                  <Field label="Start Time">
-                    <input type="time" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} />
-                  </Field>
-                  <Field label="Start Shift">
-                    <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.start_shift_id} onChange={(e) => setForm({ ...form, start_shift_id: e.target.value })}>
-                      <option value="">Select Shift</option>
-                      {shifts.map((s) => <option key={s.id} value={s.id}>{s.shift_name}</option>)}
-                    </select>
-                  </Field>
-                  <Field label="End Date">
-                    <input type="date" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} />
-                  </Field>
-                  <Field label="End Time">
-                    <input type="time" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.end_time} onChange={(e) => setForm({ ...form, end_time: e.target.value })} />
-                  </Field>
-                  <Field label="End Shift">
-                    <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.end_shift_id} onChange={(e) => setForm({ ...form, end_shift_id: e.target.value })}>
-                      <option value="">Select Shift</option>
-                      {shifts.map((s) => <option key={s.id} value={s.id}>{s.shift_name}</option>)}
-                    </select>
-                  </Field>
-                  <Field label="Down Time (mins)">
-                    <input type="number" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.down_time} onChange={(e) => setForm({ ...form, down_time: e.target.value })} />
-                  </Field>
-                </div>
-                <div className="mt-3">
-                  <Field label="Observation Description">
-                    <textarea className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.observation_desc} onChange={(e) => setForm({ ...form, observation_desc: e.target.value })} />
-                  </Field>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="mb-2 text-sm font-semibold text-slate-700">Root Cause &amp; Corrective Action</h3>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="Root Cause">
-                    <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.root_cause_id} onChange={(e) => setForm({ ...form, root_cause_id: e.target.value })}>
-                      <option value="">Select Root Cause</option>
-                      {rootCauses.map((r) => <option key={r.id} value={r.id}>{r.root_cause_name}</option>)}
-                    </select>
-                  </Field>
-                  <Field label="Root Cause Description">
-                    <textarea className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.rc_desc} onChange={(e) => setForm({ ...form, rc_desc: e.target.value })} />
-                  </Field>
-                  <Field label="Corrective Action Description">
-                    <textarea className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.corrective_action_desc} onChange={(e) => setForm({ ...form, corrective_action_desc: e.target.value })} />
-                  </Field>
-                </div>
-              </div>
             </div>
+
             {message ? <p className="mt-3 text-sm text-red-500">{message}</p> : null}
             <DialogFooter>
               <button type="button" onClick={() => setDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>
-              <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">{editingId ? 'Save Changes' : 'Create Entry'}</button>
+              <button type="submit" disabled={saving} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                {saving ? 'Saving...' : activeStep === 1 ? (editingId ? 'Save & Continue' : 'Create & Continue') : 'Save Assignment'}
+              </button>
             </DialogFooter>
           </form>
         </DialogContent>

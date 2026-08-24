@@ -16,11 +16,12 @@ type AccessState = {
   loading: boolean
   isSuperAdmin: boolean
   unrestricted: boolean
+  roleNames: string[]
   menus: MenuAccess[]
 }
 
 export function useAccess() {
-  const [state, setState] = useState<AccessState>({ loading: true, isSuperAdmin: false, unrestricted: true, menus: [] })
+  const [state, setState] = useState<AccessState>({ loading: true, isSuperAdmin: false, unrestricted: true, roleNames: [], menus: [] })
 
   useEffect(() => {
     let cancelled = false
@@ -28,10 +29,16 @@ export function useAccess() {
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return
-        setState({ loading: false, isSuperAdmin: Boolean(data.isSuperAdmin), unrestricted: Boolean(data.unrestricted), menus: data.menus || [] })
+        setState({
+          loading: false,
+          isSuperAdmin: Boolean(data.isSuperAdmin),
+          unrestricted: Boolean(data.unrestricted),
+          roleNames: data.roleNames || [],
+          menus: data.menus || [],
+        })
       })
       .catch(() => {
-        if (!cancelled) setState({ loading: false, isSuperAdmin: false, unrestricted: true, menus: [] })
+        if (!cancelled) setState({ loading: false, isSuperAdmin: false, unrestricted: true, roleNames: [], menus: [] })
       })
     return () => {
       cancelled = true

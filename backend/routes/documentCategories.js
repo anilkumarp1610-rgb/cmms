@@ -57,15 +57,22 @@ router.get('/functions', async (req, res) => {
 });
 
 router.get('/', async (req, res) => {
-  const { function_id } = req.query;
+  const { function_id, active_only } = req.query;
   try {
     const pool = await getPool();
     const request = pool.request();
-    let where = '';
+    const conditions = [];
     if (function_id) {
       request.input('function_id', sql.Int, function_id);
-      where = 'WHERE c.Document_Function_Id = @function_id';
+      conditions.push('c.Document_Function_Id = @function_id');
     }
+    // Category pickers shown during upload should only offer active categories
+    // (matches Document_Category_Active = 1); the admin CRUD grid omits this so
+    // inactive categories stay visible there for management/reactivation.
+    if (active_only) {
+      conditions.push('c.Document_Category_Active = 1');
+    }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const result = await request.query(`SELECT ${SELECT_FIELDS} ${FROM_JOIN} ${where} ORDER BY c.Document_Category_Id DESC`);
     res.json(result.recordset);
   } catch (error) {

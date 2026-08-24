@@ -4,6 +4,8 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import Breadcrumbs from '../components/Breadcrumbs'
+import StatusSwitch from '../components/StatusSwitch'
 
 type ItemCategory = { id: number; item_category_name?: string; item_category_code?: string; status?: string }
 
@@ -16,7 +18,18 @@ export default function ItemCategoryPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(categories, 25)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredCategories = categories.filter((item) => {
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [item.item_category_code, item.item_category_name].filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(filteredCategories, 25)
 
   const loadData = async () => {
     setLoading(true)
@@ -94,6 +107,7 @@ export default function ItemCategoryPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
+          <Breadcrumbs items={[{ label: 'Materials', to: '/masters/materials' }, { label: 'Setup', to: '/masters/materials/setup' }, { label: 'Material Category' }]} />
           <h1 className="text-2xl font-semibold">Material Category</h1>
           <p className="text-sm text-slate-500">Manage material category classifications.</p>
         </div>
@@ -106,7 +120,12 @@ export default function ItemCategoryPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search category" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search category"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -141,7 +160,7 @@ export default function ItemCategoryPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -154,10 +173,7 @@ export default function ItemCategoryPage() {
             <div className="space-y-3">
               <input className="w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="Category Code" value={form.item_category_code} onChange={(e) => setForm({ ...form, item_category_code: e.target.value })} />
               <input className="w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="Category Name" value={form.item_category_name} onChange={(e) => setForm({ ...form, item_category_name: e.target.value })} />
-              <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+              <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
             </div>
             <DialogFooter>
               <button type="button" onClick={() => setDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>

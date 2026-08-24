@@ -84,6 +84,59 @@ router.get('/', async (req, res) => {
   }
 });
 
+// Equipment Master dashboard: counts grouped by Cell / Location / Type / Group.
+// Computed in SQL (not from the capped TOP-400 list above) so it stays correct
+// regardless of how many equipment rows exist. Must come before /:id so it isn't
+// swallowed as an id param.
+router.get('/dashboard-stats', async (req, res) => {
+  try {
+    const pool = await getPool();
+
+    const [byCell, byLocation, byType, byGroup, totalRow] = await Promise.all([
+      pool.request().query(`
+        SELECT ISNULL(c.Cell_Name, 'Unassigned') AS label, COUNT(*) AS count
+        FROM M_PP_Equipments e
+        LEFT JOIN M_PP_Cells c ON c.Cell_Id = e.Cell_Id
+        GROUP BY c.Cell_Name
+        ORDER BY COUNT(*) DESC
+      `),
+      pool.request().query(`
+        SELECT ISNULL(loc.Location_Name, 'Unassigned') AS label, COUNT(*) AS count
+        FROM M_PP_Equipments e
+        LEFT JOIN M_PP_LocationMaster loc ON loc.Location_id = TRY_CAST(LTRIM(RTRIM(e.Location_Id)) AS INT)
+        GROUP BY loc.Location_Name
+        ORDER BY COUNT(*) DESC
+      `),
+      pool.request().query(`
+        SELECT ISNULL(t.EquipmentType_Name, 'Unassigned') AS label, COUNT(*) AS count
+        FROM M_PP_Equipments e
+        LEFT JOIN M_PP_EquipmentType t ON t.EquipmentType_Id = e.EquipmentType_Id
+        GROUP BY t.EquipmentType_Name
+        ORDER BY COUNT(*) DESC
+      `),
+      pool.request().query(`
+        SELECT ISNULL(g.EquipmentGroup_Name, 'Unassigned') AS label, COUNT(*) AS count
+        FROM M_PP_Equipments e
+        LEFT JOIN M_PP_EquipmentGroup g ON g.EquipmentGroup_Id = e.EquipmentGroup_Id
+        GROUP BY g.EquipmentGroup_Name
+        ORDER BY COUNT(*) DESC
+      `),
+      pool.request().query('SELECT COUNT(*) AS total FROM M_PP_Equipments'),
+    ]);
+
+    res.json({
+      total: totalRow.recordset[0]?.total || 0,
+      by_cell: byCell.recordset,
+      by_location: byLocation.recordset,
+      by_type: byType.recordset,
+      by_group: byGroup.recordset,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to fetch equipment dashboard stats' });
+  }
+});
+
 router.get('/:id', async (req, res) => {
   const { id } = req.params;
   try {
@@ -276,6 +329,28 @@ router.delete('/:id', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to delete equipment' });
+  }
+});
+
+// Status-only toggle for the grid's inline switch - touches nothing but Equipment_Active.
+// Equipment's full PUT payload requires ~30 fields plus the sub-unit/criticality junction
+// sync, so a targeted single-column update (not a reconstructed full PUT) is what keeps
+// this safe to fire straight from the grid row.
+router.patch('/:id/status', async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+
+  try {
+    const pool = await getPool();
+    await pool.request()
+      .input('id', sql.Int, id)
+      .input('active', sql.Bit, status === 'Inactive' ? 0 : 1)
+      .input('modified_by', sql.NVarChar, req.user.employee_code)
+      .query('UPDATE M_PP_Equipments SET Equipment_Active = @active, ModifiedBy = @modified_by, Dt_Modified = GETDATE() WHERE Equipment_Id = @id');
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to update status' });
   }
 });
 

@@ -33,8 +33,28 @@ const FROM_JOIN = `
 `;
 
 router.get('/', async (req, res) => {
+  const { equipment_id } = req.query;
+
   try {
     const pool = await getPool();
+
+    // Breakdown_Entry.php's Get_Equipment_Subunit() scopes to the SPECIFIC equipment's own
+    // configured sub-unit list (M_PP_Equipments.Equipment_SubUnits, a comma-separated
+    // EquipmentSubUnits_Id list), not a broader "same equipment type" match - confirmed against
+    // live data (e.g. Equipment_Id 1 -> Equipment_SubUnits = '81').
+    if (equipment_id) {
+      const equipRow = await pool.request().input('id', sql.Int, equipment_id)
+        .query('SELECT Equipment_SubUnits FROM M_PP_Equipments WHERE Equipment_Id = @id');
+      const csv = equipRow.recordset[0]?.Equipment_SubUnits || '';
+      const ids = csv.split(',').map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
+      if (!ids.length) {
+        return res.json([]);
+      }
+      const result = await pool.request()
+        .query(`SELECT ${SELECT_FIELDS} ${FROM_JOIN} WHERE su.EquipmentSubUnits_Id IN (${ids.join(',')}) ORDER BY su.EquipmentSubUnit_Name ASC`);
+      return res.json(result.recordset);
+    }
+
     const result = await pool.request().query(`SELECT TOP 300 ${SELECT_FIELDS} ${FROM_JOIN} ORDER BY su.EquipmentSubUnits_Id DESC`);
     res.json(result.recordset);
   } catch (error) {

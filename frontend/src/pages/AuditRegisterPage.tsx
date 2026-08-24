@@ -1,10 +1,25 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
 import { Link } from 'react-router-dom'
-import { Filter, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { CheckCircle2, ClipboardList, FileText, Filter, LayoutDashboard, ListChecks, Pencil, Plus, Search, Settings, Table2, Trash2, UserCircle2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import AuditExecutionManager from '../components/AuditExecutionManager'
+import AuditDashboard from '../components/AuditDashboard'
+
+type FindingTask = {
+  id: number
+  task_reference_no?: string
+  task_name?: string
+  ncr_reference_no?: string
+  audit_number?: number
+  audit_name?: string
+  task_expected_completion_date?: string
+  task_status?: number
+}
+
+const taskStatusLabel = (status?: number) => (status === 3 ? 'Closed' : status === 2 ? 'Resolved' : 'Open')
 
 type ReferenceType = { id: number; name?: string }
 type AuditType = { id: number; name?: string }
@@ -17,6 +32,7 @@ type Employee = { id: number; employee_name?: string }
 type AuditEntry = {
   id: number
   reference_no?: string
+  audit_number?: number
   name?: string
   record_date?: string
   reference_date?: string
@@ -53,6 +69,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export default function AuditRegisterPage() {
+  const currentEmployee = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('cmms-auth') || '{}') : {}
+  const currentEmployeeId: number | undefined = currentEmployee.id
+
+  const [myAudits, setMyAudits] = useState<AuditEntry[]>([])
+  const [myTasks, setMyTasks] = useState<FindingTask[]>([])
+  const [myTasksLoading, setMyTasksLoading] = useState(false)
   const [entries, setEntries] = useState<AuditEntry[]>([])
   const [referenceTypes, setReferenceTypes] = useState<ReferenceType[]>([])
   const [auditTypes, setAuditTypes] = useState<AuditType[]>([])
@@ -65,6 +87,8 @@ export default function AuditRegisterPage() {
   const [message, setMessage] = useState('')
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [executionEntity, setExecutionEntity] = useState<AuditEntry | null>(null)
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'grid' | 'my-tasks'>('grid')
   const [form, setForm] = useState(emptyForm)
   const [searchTerm, setSearchTerm] = useState('')
 
@@ -123,10 +147,33 @@ export default function AuditRegisterPage() {
     }
   }
 
+  const loadMyTasks = async () => {
+    if (!currentEmployeeId) return
+    setMyTasksLoading(true)
+    try {
+      const [auditsRes, tasksRes] = await Promise.all([
+        apiFetch(`/api/masters/audit-register?responsibility_employee_id=${currentEmployeeId}`),
+        apiFetch('/api/masters/ncr-finding-tasks/my-tasks'),
+      ])
+      setMyAudits(await auditsRes.json())
+      setMyTasks(await tasksRes.json())
+    } catch (error) {
+      setMyAudits([])
+      setMyTasks([])
+    } finally {
+      setMyTasksLoading(false)
+    }
+  }
+
   useEffect(() => {
     loadLookups()
     loadEntries('', emptyFilters)
   }, [])
+
+  useEffect(() => {
+    if (activeTab === 'my-tasks') loadMyTasks()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab])
 
   useEffect(() => {
     const handle = setTimeout(() => loadEntries(searchTerm, filters), 300)
@@ -230,7 +277,7 @@ export default function AuditRegisterPage() {
     setFilterDialogOpen(false)
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(entries, 25)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(entries, 25)
 
   return (
     <div className="space-y-6">
@@ -239,27 +286,132 @@ export default function AuditRegisterPage() {
           <h1 className="text-2xl font-semibold">Audit Register</h1>
           <p className="text-sm text-slate-500">Log and track internal and external audits.</p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={openFilters} className="relative flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
-            <Filter size={16} />
-            Filter
-            {activeFilterCount ? (
-              <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-xs text-white">
-                {activeFilterCount}
-              </span>
-            ) : null}
-          </button>
-          <Link to="/masters/audit-setup" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
-            <Settings size={16} />
-            Setup
-          </Link>
-          <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-            <Plus size={16} />
-            New Audit
-          </button>
-        </div>
+        {activeTab === 'grid' ? (
+          <div className="flex gap-2">
+            <button onClick={openFilters} className="relative flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
+              <Filter size={16} />
+              Filter
+              {activeFilterCount ? (
+                <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-xs text-white">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </button>
+            <Link to="/masters/audit-setup" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
+              <Settings size={16} />
+              Setup
+            </Link>
+            <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+              <Plus size={16} />
+              New Audit
+            </button>
+          </div>
+        ) : null}
       </div>
 
+      <div className="flex w-fit gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+        <button
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <LayoutDashboard size={15} />
+          Dashboard
+        </button>
+        <button
+          onClick={() => setActiveTab('grid')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'grid' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <Table2 size={15} />
+          Grid Data
+        </button>
+        <button
+          onClick={() => setActiveTab('my-tasks')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'my-tasks' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <UserCircle2 size={15} />
+          My Audit Tasks
+        </button>
+      </div>
+
+      {activeTab === 'dashboard' ? (
+        <AuditDashboard />
+      ) : activeTab === 'my-tasks' ? (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700"><ListChecks size={16} /> Audits Assigned to Me</h2>
+            {myTasksLoading ? (
+              <p className="text-sm text-slate-500">Loading...</p>
+            ) : myAudits.length ? (
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-left text-slate-500">
+                      <th className="px-3 py-2">Reference No</th>
+                      <th className="px-3 py-2">Audit Name</th>
+                      <th className="px-3 py-2">Type</th>
+                      <th className="px-3 py-2">Reference Date</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {myAudits.map((item) => (
+                      <tr key={item.id} className="border-b border-slate-100">
+                        <td className="px-3 py-2">{item.reference_no || '-'}</td>
+                        <td className="px-3 py-2">{item.name || '-'}</td>
+                        <td className="px-3 py-2">{item.audit_type_name || '-'}</td>
+                        <td className="px-3 py-2">{item.reference_date ? item.reference_date.slice(0, 10) : '-'}</td>
+                        <td className="px-3 py-2">{item.status_name || '-'}</td>
+                        <td className="px-3 py-2">
+                          <button onClick={() => setExecutionEntity(item)} className="flex items-center gap-1 rounded bg-slate-100 px-2 py-1.5 text-xs font-medium text-slate-700">
+                            <FileText size={13} /> NCR & Documents
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">No audits currently assigned to you.</p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700"><ClipboardList size={16} /> My Corrective Action Tasks</h2>
+            {myTasksLoading ? (
+              <p className="text-sm text-slate-500">Loading...</p>
+            ) : myTasks.length ? (
+              <div className="space-y-2">
+                {myTasks.map((t) => (
+                  <div key={t.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">
+                        {t.task_reference_no} — {t.task_name}
+                        <span className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          t.task_status === 3 ? 'bg-slate-200 text-slate-700' : t.task_status === 2 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                        }`}>{taskStatusLabel(t.task_status)}</span>
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        NCR {t.ncr_reference_no || '-'} · Audit {t.audit_name || '-'} {t.task_expected_completion_date ? `· Due ${t.task_expected_completion_date.slice(0, 10)}` : ''}
+                      </p>
+                    </div>
+                    {t.task_status !== 3 ? <CheckCircle2 size={16} className="text-slate-300" /> : null}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">No corrective action tasks assigned to you.</p>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
@@ -302,6 +454,7 @@ export default function AuditRegisterPage() {
                     <td className="px-3 py-2">
                       <div className="flex gap-2">
                         <button onClick={() => handleEdit(item)} className="rounded bg-slate-100 p-2"><Pencil size={14} /></button>
+                        <button onClick={() => setExecutionEntity(item)} className="rounded bg-slate-100 p-2" title="NCR & Documents"><FileText size={14} /></button>
                         <button onClick={() => handleDelete(item.id)} className="rounded bg-red-50 p-2 text-red-600"><Trash2 size={14} /></button>
                       </div>
                     </td>
@@ -313,9 +466,10 @@ export default function AuditRegisterPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
+      )}
 
       <Dialog open={filterDialogOpen} onOpenChange={setFilterDialogOpen}>
         <DialogContent className="max-w-2xl">
@@ -466,6 +620,14 @@ export default function AuditRegisterPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <AuditExecutionManager
+        open={Boolean(executionEntity)}
+        onOpenChange={(open) => { if (!open) setExecutionEntity(null) }}
+        auditId={executionEntity?.id ?? null}
+        auditNumber={executionEntity?.audit_number ?? null}
+        auditLabel={executionEntity?.name || executionEntity?.reference_no || ''}
+      />
     </div>
   )
 }

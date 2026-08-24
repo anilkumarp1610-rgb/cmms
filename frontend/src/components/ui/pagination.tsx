@@ -6,9 +6,12 @@ type PaginationProps = {
   total: number
   pageSize: number
   onPageChange: (page: number) => void
+  onPageSizeChange?: (pageSize: number) => void
 }
 
-export function Pagination({ page, totalPages, total, pageSize, onPageChange }: PaginationProps) {
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100]
+
+export function Pagination({ page, totalPages, total, pageSize, onPageChange, onPageSizeChange }: PaginationProps) {
   if (total === 0) return null
 
   const start = (page - 1) * pageSize + 1
@@ -16,7 +19,21 @@ export function Pagination({ page, totalPages, total, pageSize, onPageChange }: 
 
   return (
     <div className="mt-3 flex items-center justify-between text-sm text-slate-500">
-      <span>Showing {start}-{end} of {total}</span>
+      <div className="flex items-center gap-3">
+        <span>Showing {start}-{end} of {total}</span>
+        {onPageSizeChange ? (
+          <label className="flex items-center gap-1.5">
+            <span>Rows</span>
+            <select
+              className="rounded border border-slate-200 px-1.5 py-1 text-sm"
+              value={pageSize}
+              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            >
+              {PAGE_SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
+        ) : null}
+      </div>
       <div className="flex items-center gap-3">
         <button
           type="button"

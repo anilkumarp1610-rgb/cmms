@@ -39,7 +39,8 @@ const SELECT_FIELDS = `
   st.StateName AS state_name,
   v.CityID AS city_id,
   ci.CityName AS city_name,
-  CASE WHEN v.Vendor_Active = 1 THEN 'Active' ELSE 'Inactive' END AS status
+  CASE WHEN v.Vendor_Active = 1 THEN 'Active' ELSE 'Inactive' END AS status,
+  (SELECT COUNT(*) FROM C_MM_Vendor_Item_Mapping_Details WHERE Vendor_Id = v.Vendor_Id AND Active = 1) AS item_mapping_count
 `;
 
 const FROM_JOIN = `
@@ -154,6 +155,25 @@ router.delete('/:id', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to delete vendor' });
+  }
+});
+
+// Status-only toggle for the grid's inline switch - touches nothing but Vendor_Active.
+router.patch('/:id/status', async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+
+  try {
+    const pool = await getPool();
+    await pool.request()
+      .input('id', sql.Int, id)
+      .input('active', sql.Bit, status === 'Inactive' ? 0 : 1)
+      .input('modified_by', sql.Int, req.user.id)
+      .query('UPDATE m_mm_vendors SET Vendor_Active = @active, ModifiedBy = @modified_by, Dt_Modified = GETDATE() WHERE Vendor_Id = @id');
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to update status' });
   }
 });
 

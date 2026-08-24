@@ -4,6 +4,8 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import Breadcrumbs from '../components/Breadcrumbs'
+import StatusSwitch from '../components/StatusSwitch'
 
 type Uom = { id: number; uom_name?: string; uom_code?: string }
 type Parameter = { id: number; param_name?: string; param_code?: string; uom_id?: number; uom_name?: string; status?: string }
@@ -18,7 +20,18 @@ export default function EquipmentParameterPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(parameters, 25)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredParameters = parameters.filter((item) => {
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [item.param_code, item.param_name, item.uom_name].filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(filteredParameters, 25)
 
   const loadData = async () => {
     setLoading(true)
@@ -108,6 +121,7 @@ export default function EquipmentParameterPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
+          <Breadcrumbs items={[{ label: 'Equipment', to: '/masters/equipment' }, { label: 'Setup', to: '/masters/equipment/setup' }, { label: 'Equip. Parameters' }]} />
           <h1 className="text-2xl font-semibold">Equip. Parameters</h1>
           <p className="text-sm text-slate-500">Manage monitored equipment parameters.</p>
         </div>
@@ -120,7 +134,12 @@ export default function EquipmentParameterPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search parameter" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search parameter"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -157,7 +176,7 @@ export default function EquipmentParameterPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -174,10 +193,7 @@ export default function EquipmentParameterPage() {
                 <option value="">Select UOM</option>
                 {uoms.map((uom) => <option key={uom.id} value={uom.id}>{uom.uom_name}</option>)}
               </select>
-              <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+              <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
             </div>
             <DialogFooter>
               <button type="button" onClick={() => setDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>

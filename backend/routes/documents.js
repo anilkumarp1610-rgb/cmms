@@ -83,6 +83,23 @@ const SELECT_FIELDS = (fkColumn) => `
   d.Dt_Created AS created_at
 `;
 
+// Document counts per entity, for grid-row badges (Employee/Equipment/Material
+// masters). Must come before /:functionKey/:entityId so "counts" isn't parsed
+// as an entity id.
+router.get('/:functionKey/counts', requireFunction, async (req, res) => {
+  const { table, fkColumn } = req.docDef;
+
+  try {
+    const pool = await getPool();
+    const result = await pool.request()
+      .query(`SELECT ${fkColumn} AS entity_id, COUNT(*) AS count FROM ${table} GROUP BY ${fkColumn}`);
+    res.json(result.recordset);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to fetch document counts' });
+  }
+});
+
 router.get('/:functionKey/:entityId', requireFunction, async (req, res) => {
   const { entityId } = req.params;
   const { table, fkColumn } = req.docDef;
@@ -122,6 +139,16 @@ router.post('/:functionKey/:entityId', requireFunction, (req, res) => {
 
     try {
       const pool = await getPool();
+
+      const categoryCheck = await pool.request()
+        .input('id', sql.Int, category_id)
+        .input('function_id', sql.Int, functionId)
+        .query(`SELECT Document_Category_Id FROM M_OS_Documents_Category_Mapping
+                WHERE Document_Category_Id = @id AND Document_Function_Id = @function_id AND Document_Category_Active = 1`);
+      if (!categoryCheck.recordset.length) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ message: 'Select a valid, active document category for this module' });
+      }
 
       let entityCode = String(entityId);
       if (entityIdColumn && entityCodeColumn) {

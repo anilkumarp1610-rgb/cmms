@@ -14,7 +14,7 @@ export default function AuditSetupPage() {
   return (
     <div className="space-y-6">
       <div>
-        <Link to="/masters/audit-register" className="mb-1 flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
+        <Link to="/audit-register" className="mb-1 flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
           <ArrowLeft size={14} />
           Back to Audit Register
         </Link>

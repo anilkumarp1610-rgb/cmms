@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
 import { Link } from 'react-router-dom'
-import { FileText, Filter, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { FileText, Filter, Pencil, Plus, Search, Settings } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
 import DocumentManager from '../components/DocumentManager'
+import StatusSwitch from '../components/StatusSwitch'
+import { useDocumentCounts } from '../hooks/useDocumentCounts'
+import { useSortableData } from '../hooks/useSortableData'
+import SortableHeader from '../components/SortableHeader'
 
 type Department = { id: number; department_name?: string; department_code?: string }
 type SubDepartment = { id: number; sub_department_name?: string; department_id?: number }
@@ -16,6 +20,7 @@ type Cell = { id: number; cell_name?: string; sub_department_id?: number }
 type Plant = { id: number; plant_name?: string }
 type Skill = { id: number; skill_name?: string }
 type Station = { id: number; station_name?: string }
+type Role = { id: number; name?: string }
 
 type Employee = {
   id: number
@@ -50,6 +55,8 @@ type Employee = {
   reporting_to_name?: string
   is_manager?: boolean
   is_sa?: boolean
+  role_id?: number
+  role_name?: string
   status?: string
 }
 
@@ -58,7 +65,7 @@ const emptyForm = {
   contact_number: '', address: '', date_of_joining: '', ctc: '', hourly_salary: '',
   department_id: '', sub_department_id: '', grade_id: '', designation_id: '', category_id: '', cell_id: '',
   plant_id: '', skill_id: '', station_id: '', ot_type: '0', reporting_to_id: '', is_manager: false, is_sa: false,
-  status: 'Active',
+  role_id: '', status: 'Active',
 }
 
 const emptyFilters = { department_id: '', sub_department_id: '', grade_id: '', designation_id: '', category_id: '' }
@@ -83,6 +90,7 @@ export default function EmployeePage() {
   const [plants, setPlants] = useState<Plant[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
   const [stations, setStations] = useState<Station[]>([])
+  const [roles, setRoles] = useState<Role[]>([])
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -92,13 +100,15 @@ export default function EmployeePage() {
   const [filterDialogOpen, setFilterDialogOpen] = useState(false)
   const [filters, setFilters] = useState(emptyFilters)
   const [draftFilters, setDraftFilters] = useState(emptyFilters)
+  const [searchTerm, setSearchTerm] = useState('')
 
   const [docManagerEntity, setDocManagerEntity] = useState<Employee | null>(null)
+  const docCounts = useDocumentCounts('employee')
 
   const loadData = async () => {
     setLoading(true)
     try {
-      const [employeesRes, departmentsRes, subDeptRes, gradesRes, designationsRes, categoriesRes, cellsRes, plantsRes, skillsRes, stationsRes] = await Promise.all([
+      const [employeesRes, departmentsRes, subDeptRes, gradesRes, designationsRes, categoriesRes, cellsRes, plantsRes, skillsRes, stationsRes, rolesRes] = await Promise.all([
         apiFetch('/api/masters/employees'),
         apiFetch('/api/masters/departments'),
         apiFetch('/api/masters/subdepartments'),
@@ -109,6 +119,7 @@ export default function EmployeePage() {
         apiFetch('/api/masters/plants'),
         apiFetch('/api/masters/skills'),
         apiFetch('/api/masters/stations'),
+        apiFetch('/api/rbac/roles'),
       ])
       setEmployees(await employeesRes.json())
       setDepartments(await departmentsRes.json())
@@ -120,6 +131,7 @@ export default function EmployeePage() {
       setPlants(await plantsRes.json())
       setSkills(await skillsRes.json())
       setStations(await stationsRes.json())
+      setRoles(await rolesRes.json())
     } catch (error) {
       setEmployees([])
     } finally {
@@ -155,6 +167,7 @@ export default function EmployeePage() {
       station_id: form.station_id ? Number(form.station_id) : null,
       ot_type: form.ot_type ? Number(form.ot_type) : 0,
       reporting_to_id: form.reporting_to_id ? Number(form.reporting_to_id) : null,
+      role_id: form.role_id ? Number(form.role_id) : null,
     }
 
     const url = editingId ? `/api/masters/employees/${editingId}` : '/api/masters/employees'
@@ -205,24 +218,11 @@ export default function EmployeePage() {
       reporting_to_id: employee.reporting_to_id ? String(employee.reporting_to_id) : '',
       is_manager: Boolean(employee.is_manager),
       is_sa: Boolean(employee.is_sa),
+      role_id: employee.role_id ? String(employee.role_id) : '',
       status: employee.status || 'Active',
     })
     setMessage('')
     setDialogOpen(true)
-  }
-
-  const handleDelete = async (id: number) => {
-    try {
-      const response = await apiFetch(`/api/masters/employees/${id}`, { method: 'DELETE' })
-      if (!response.ok) {
-        setMessage('Unable to delete employee')
-        return
-      }
-      setMessage('Employee deleted')
-      loadData()
-    } catch (error) {
-      setMessage('Unable to reach backend')
-    }
   }
 
   const filteredSubDepartments = form.department_id
@@ -243,6 +243,14 @@ export default function EmployeePage() {
     if (filters.grade_id && String(employee.grade_id) !== filters.grade_id) return false
     if (filters.designation_id && String(employee.designation_id) !== filters.designation_id) return false
     if (filters.category_id && String(employee.category_id) !== filters.category_id) return false
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [employee.employee_code, employee.employee_name, employee.email, employee.username, employee.contact_number, employee.department_name, employee.designation_name, employee.role_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
     return true
   })
 
@@ -265,7 +273,27 @@ export default function EmployeePage() {
     setFilterDialogOpen(false)
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(filteredEmployees, 25)
+  const { sorted: sortedEmployees, sortKey, sortDirection, toggleSort } = useSortableData(filteredEmployees)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(sortedEmployees, 25)
+
+  const handleToggleStatus = async (id: number, nextStatus: string) => {
+    const prevStatus = employees.find((e) => e.id === id)?.status || 'Active'
+    setEmployees((prev) => prev.map((e) => (e.id === id ? { ...e, status: nextStatus } : e)))
+    try {
+      const response = await apiFetch(`/api/masters/employees/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+      if (!response.ok) {
+        setEmployees((prev) => prev.map((e) => (e.id === id ? { ...e, status: prevStatus } : e)))
+        setMessage('Unable to update status')
+      }
+    } catch (error) {
+      setEmployees((prev) => prev.map((e) => (e.id === id ? { ...e, status: prevStatus } : e)))
+      setMessage('Unable to reach backend')
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -298,17 +326,23 @@ export default function EmployeePage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search employee" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search employee"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? <p className="text-sm text-slate-500">Loading...</p> : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-left text-slate-500">
-                  <th className="px-3 py-2">Code</th>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Department</th>
-                  <th className="px-3 py-2">Designation</th>
+                  <SortableHeader label="Code" active={sortKey === 'employee_code'} direction={sortDirection} onClick={() => toggleSort('employee_code')} />
+                  <SortableHeader label="Name" active={sortKey === 'employee_name'} direction={sortDirection} onClick={() => toggleSort('employee_name')} />
+                  <SortableHeader label="Department" active={sortKey === 'department_name'} direction={sortDirection} onClick={() => toggleSort('department_name')} />
+                  <SortableHeader label="Designation" active={sortKey === 'designation_name'} direction={sortDirection} onClick={() => toggleSort('designation_name')} />
+                  <SortableHeader label="Role" active={sortKey === 'role_name'} direction={sortDirection} onClick={() => toggleSort('role_name')} />
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2">Actions</th>
                 </tr>
@@ -320,21 +354,30 @@ export default function EmployeePage() {
                     <td className="px-3 py-2">{employee.employee_name || '-'}</td>
                     <td className="px-3 py-2">{employee.department_name || '-'}</td>
                     <td className="px-3 py-2">{employee.designation_name || '-'}</td>
-                    <td className="px-3 py-2">{employee.status || 'Active'}</td>
+                    <td className="px-3 py-2">{employee.role_name || '-'}</td>
+                    <td className="px-3 py-2">
+                      <StatusSwitch value={employee.status || 'Active'} onChange={(value) => handleToggleStatus(employee.id, value)} />
+                    </td>
                     <td className="px-3 py-2">
                       <div className="flex gap-2">
                         <button onClick={() => handleEdit(employee)} className="rounded bg-slate-100 p-2"><Pencil size={14} /></button>
-                        <button onClick={() => setDocManagerEntity(employee)} className="rounded bg-slate-100 p-2" title="Configure documents"><FileText size={14} /></button>
-                        <button onClick={() => handleDelete(employee.id)} className="rounded bg-red-50 p-2 text-red-600"><Trash2 size={14} /></button>
+                        <button onClick={() => setDocManagerEntity(employee)} className="relative rounded bg-slate-100 p-2" title="Configure documents">
+                          <FileText size={14} />
+                          {docCounts[employee.id] ? (
+                            <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-medium text-white">
+                              {docCounts[employee.id]}
+                            </span>
+                          ) : null}
+                        </button>
                       </div>
                     </td>
                   </tr>
-                )) : <tr><td colSpan={6} className="px-3 py-4 text-slate-500">No employees found.</td></tr>}
+                )) : <tr><td colSpan={7} className="px-3 py-4 text-slate-500">No employees found.</td></tr>}
               </tbody>
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -497,6 +540,12 @@ export default function EmployeePage() {
                   {employees.filter((emp) => emp.id !== editingId).map((emp) => <option key={emp.id} value={emp.id}>{emp.employee_name}</option>)}
                 </select>
               </Field>
+              <Field label="Role">
+                <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.role_id} onChange={(e) => setForm({ ...form, role_id: e.target.value })}>
+                  <option value="">Select Role</option>
+                  {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </Field>
               <Field label="Skill">
                 <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.skill_id} onChange={(e) => setForm({ ...form, skill_id: e.target.value })}>
                   <option value="">Select Skill</option>
@@ -509,10 +558,6 @@ export default function EmployeePage() {
                   {stations.map((s) => <option key={s.id} value={s.id}>{s.station_name}</option>)}
                 </select>
               </Field>
-              <Field label="OT Type">
-                <input type="number" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.ot_type} onChange={(e) => setForm({ ...form, ot_type: e.target.value })} />
-              </Field>
-
               <Field label="CTC">
                 <input type="number" step="1" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.ctc} onChange={(e) => setForm({ ...form, ctc: e.target.value })} />
               </Field>
@@ -520,10 +565,7 @@ export default function EmployeePage() {
                 <input type="number" step="1" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.hourly_salary} onChange={(e) => setForm({ ...form, hourly_salary: e.target.value })} />
               </Field>
               <Field label="Status">
-                <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
+                <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
               </Field>
               <div className="flex items-end gap-4 pb-2">
                 <label className="flex items-center gap-2 text-sm">

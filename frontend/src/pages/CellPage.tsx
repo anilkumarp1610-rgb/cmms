@@ -4,6 +4,8 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import Breadcrumbs from '../components/Breadcrumbs'
+import StatusSwitch from '../components/StatusSwitch'
 
 type SubDepartment = { id: number; sub_department_name?: string; sub_department_code?: string }
 type Cell = { id: number; cell_code?: string; cell_name?: string; sub_department_id?: number; status?: string }
@@ -18,7 +20,21 @@ export default function CellPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(cells, 25)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredCells = cells.filter((item) => {
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [item.cell_code, item.cell_name, subDepartments.find((sd) => sd.id === item.sub_department_id)?.sub_department_name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(filteredCells, 25)
 
   const loadData = async () => {
     setLoading(true)
@@ -108,6 +124,7 @@ export default function CellPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
+          <Breadcrumbs items={[{ label: 'Equipment', to: '/masters/equipment' }, { label: 'Setup', to: '/masters/equipment/setup' }, { label: 'Cell Master' }]} />
           <h1 className="text-2xl font-semibold">Cell Master</h1>
           <p className="text-sm text-slate-500">Manage production cells by sub-department.</p>
         </div>
@@ -120,7 +137,12 @@ export default function CellPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search cell" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search cell"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -157,7 +179,7 @@ export default function CellPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -174,10 +196,7 @@ export default function CellPage() {
                 <option value="">Select Sub-Department</option>
                 {subDepartments.map((sd) => <option key={sd.id} value={sd.id}>{sd.sub_department_name || sd.sub_department_code}</option>)}
               </select>
-              <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+              <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
             </div>
             <DialogFooter>
               <button type="button" onClick={() => setDialogOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">Cancel</button>

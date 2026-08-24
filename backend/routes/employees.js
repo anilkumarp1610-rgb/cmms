@@ -53,6 +53,8 @@ const SELECT_FIELDS = `
   e.Employee_Image_Path AS image_path,
   e.Is_Manager AS is_manager,
   e.IsSA AS is_sa,
+  e.Web_Application_Role_Id AS role_id,
+  role.Web_Application_Role_Name AS role_name,
   CASE WHEN e.Employee_Active = 1 THEN 'Active' ELSE 'Inactive' END AS status
 `;
 
@@ -66,6 +68,7 @@ const FROM_JOIN = `
   LEFT JOIN M_PP_Cells cell ON cell.Cell_Id = e.Cell_Id
   LEFT JOIN M_OS_Plants p ON p.Plant_Id = e.Plant_Id
   LEFT JOIN m_hr_employees mgr ON mgr.Emloyee_Id = e.ReportingTo_Id
+  LEFT JOIN M_SA_Web_Application_Roles role ON role.Web_Application_Role_Id = e.Web_Application_Role_Id
 `;
 
 router.get('/', async (req, res) => {
@@ -84,7 +87,7 @@ router.post('/', async (req, res) => {
     employee_code, employee_name, employee_wid, email, username, password,
     contact_number, address, date_of_joining, ot_type, ctc, hourly_salary,
     department_id, sub_department_id, grade_id, designation_id, category_id, cell_id, status,
-    plant_id, skill_id, station_id, reporting_to_id, image_path, is_manager, is_sa,
+    plant_id, skill_id, station_id, reporting_to_id, image_path, is_manager, is_sa, role_id,
   } = req.body;
 
   if (!password) {
@@ -119,6 +122,7 @@ router.post('/', async (req, res) => {
       .input('image_path', sql.VarChar, image_path || null)
       .input('is_manager', sql.Bit, is_manager ? 1 : 0)
       .input('is_sa', sql.Bit, is_sa ? 1 : 0)
+      .input('role_id', sql.Int, role_id || null)
       .input('active', sql.Bit, status === 'Inactive' ? 0 : 1)
       .input('app_id', sql.NVarChar, APP_ID)
       .input('created_by', sql.Int, req.user.id)
@@ -126,7 +130,7 @@ router.post('/', async (req, res) => {
                 Emloyee_Name, Emloyee_Code, Employee_WID, Employee_Email_Id, Employee_User_Id, UserPassword,
                 Employee_Contact_Number, Employee_Address, DATE_OF_JOINING, Ot_Type, Employee_CTC, Employee_Hourly_Salary,
                 Employee_Department_ID, SubDepartment_Id, Employee_Grade_Id, Emp_Designation_Id, Emp_Category_Id, Cell_Id,
-                Plant_Id, Skill_Id, Station_Id, ReportingTo_Id, Employee_Image_Path, Is_Manager, IsSA,
+                Plant_Id, Skill_Id, Station_Id, ReportingTo_Id, Employee_Image_Path, Is_Manager, IsSA, Web_Application_Role_Id,
                 Employee_Active, Company_Application_Id, CreatedBy, Dt_Created
               )
               OUTPUT INSERTED.Emloyee_Id AS id
@@ -134,7 +138,7 @@ router.post('/', async (req, res) => {
                 @employee_name, @employee_code, @employee_wid, @email, @username, @password,
                 @contact_number, @address, @date_of_joining, @ot_type, @ctc, @hourly_salary,
                 @department_id, @sub_department_id, @grade_id, @designation_id, @category_id, @cell_id,
-                @plant_id, @skill_id, @station_id, @reporting_to_id, @image_path, @is_manager, @is_sa,
+                @plant_id, @skill_id, @station_id, @reporting_to_id, @image_path, @is_manager, @is_sa, @role_id,
                 @active, @app_id, @created_by, GETDATE()
               )`);
 
@@ -155,7 +159,7 @@ router.put('/:id', async (req, res) => {
     employee_code, employee_name, employee_wid, email, username, password,
     contact_number, address, date_of_joining, ot_type, ctc, hourly_salary,
     department_id, sub_department_id, grade_id, designation_id, category_id, cell_id, status,
-    plant_id, skill_id, station_id, reporting_to_id, image_path, is_manager, is_sa,
+    plant_id, skill_id, station_id, reporting_to_id, image_path, is_manager, is_sa, role_id,
   } = req.body;
 
   try {
@@ -186,6 +190,7 @@ router.put('/:id', async (req, res) => {
       .input('image_path', sql.VarChar, image_path || null)
       .input('is_manager', sql.Bit, is_manager ? 1 : 0)
       .input('is_sa', sql.Bit, is_sa ? 1 : 0)
+      .input('role_id', sql.Int, role_id || null)
       .input('active', sql.Bit, status === 'Inactive' ? 0 : 1)
       .input('modified_by', sql.Int, req.user.id);
 
@@ -204,6 +209,7 @@ router.put('/:id', async (req, res) => {
                 Emp_Designation_Id = @designation_id, Emp_Category_Id = @category_id, Cell_Id = @cell_id,
                 Plant_Id = @plant_id, Skill_Id = @skill_id, Station_Id = @station_id, ReportingTo_Id = @reporting_to_id,
                 Employee_Image_Path = @image_path, Is_Manager = @is_manager, IsSA = @is_sa,
+                Web_Application_Role_Id = @role_id,
                 Employee_Active = @active, ModifiedBy = @modified_by, Dt_Modified = GETDATE()${passwordSet}
               WHERE Emloyee_Id = @id`);
 
@@ -228,6 +234,26 @@ router.delete('/:id', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to delete employee' });
+  }
+});
+
+// Status-only toggle for the grid's inline switch - touches nothing but Employee_Active,
+// so it's safe to call without reconstructing the rest of the (much larger) record.
+router.patch('/:id/status', async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+
+  try {
+    const pool = await getPool();
+    await pool.request()
+      .input('id', sql.Int, id)
+      .input('active', sql.Bit, status === 'Inactive' ? 0 : 1)
+      .input('modified_by', sql.Int, req.user.id)
+      .query('UPDATE m_hr_employees SET Employee_Active = @active, ModifiedBy = @modified_by, Dt_Modified = GETDATE() WHERE Emloyee_Id = @id');
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to update status' });
   }
 });
 

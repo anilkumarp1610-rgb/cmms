@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
 import { Link } from 'react-router-dom'
-import { Filter, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { CalendarClock, Filter, LayoutDashboard, Pencil, Plus, Search, Settings, Table2, Trash2, UserCircle2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import StatusSwitch from '../components/StatusSwitch'
+import PokaYokeDashboard from '../components/PokaYokeDashboard'
+import PokaYokeMyTasksPanel from '../components/PokaYokeMyTasksPanel'
+import PokaYokeScheduleManager from '../components/PokaYokeScheduleManager'
 
 type PokaYokeType = { id: number; name?: string }
 type Department = { id: number; department_name?: string }
@@ -51,6 +55,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export default function PokaYokeDetailsPage() {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'grid' | 'my-tasks'>('grid')
+  const [scheduleEntity, setScheduleEntity] = useState<PokaYokeEntry | null>(null)
+
   const [entries, setEntries] = useState<PokaYokeEntry[]>([])
   const [types, setTypes] = useState<PokaYokeType[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
@@ -235,7 +242,7 @@ export default function PokaYokeDetailsPage() {
     setFilterDialogOpen(false)
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(entries, 25)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(entries, 25)
 
   return (
     <div className="space-y-6">
@@ -258,13 +265,50 @@ export default function PokaYokeDetailsPage() {
             <Settings size={16} />
             Types
           </Link>
-          <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-            <Plus size={16} />
-            New Entry
-          </button>
+          {activeTab === 'grid' ? (
+            <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+              <Plus size={16} />
+              New Entry
+            </button>
+          ) : null}
         </div>
       </div>
 
+      <div className="flex w-fit gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+        <button
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <LayoutDashboard size={15} />
+          Dashboard
+        </button>
+        <button
+          onClick={() => setActiveTab('grid')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'grid' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <Table2 size={15} />
+          Register
+        </button>
+        <button
+          onClick={() => setActiveTab('my-tasks')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'my-tasks' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <UserCircle2 size={15} />
+          My PokaYoke Tasks
+        </button>
+      </div>
+
+      {activeTab === 'dashboard' ? (
+        <PokaYokeDashboard />
+      ) : activeTab === 'my-tasks' ? (
+        <PokaYokeMyTasksPanel />
+      ) : (
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
@@ -305,6 +349,7 @@ export default function PokaYokeDetailsPage() {
                     <td className="px-3 py-2">
                       <div className="flex gap-2">
                         <button onClick={() => handleEdit(item)} className="rounded bg-slate-100 p-2"><Pencil size={14} /></button>
+                        <button onClick={() => setScheduleEntity(item)} className="rounded bg-slate-100 p-2" title="Checklist & Schedule"><CalendarClock size={14} /></button>
                         <button onClick={() => handleDelete(item.id)} className="rounded bg-red-50 p-2 text-red-600"><Trash2 size={14} /></button>
                       </div>
                     </td>
@@ -316,9 +361,10 @@ export default function PokaYokeDetailsPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
+      )}
 
       <Dialog open={filterDialogOpen} onOpenChange={setFilterDialogOpen}>
         <DialogContent className="max-w-2xl">
@@ -437,10 +483,7 @@ export default function PokaYokeDetailsPage() {
                 </select>
               </Field>
               <Field label="Status">
-                <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
+                <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
               </Field>
               <div className="sm:col-span-2 lg:col-span-3">
                 <Field label="Remark (optional)">
@@ -456,6 +499,15 @@ export default function PokaYokeDetailsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <PokaYokeScheduleManager
+        open={Boolean(scheduleEntity)}
+        onOpenChange={(open) => { if (!open) setScheduleEntity(null) }}
+        pokaYokeId={scheduleEntity?.id ?? null}
+        pokaYokeLabel={scheduleEntity?.operation_description || scheduleEntity?.reference_no || ''}
+        frequencies={frequencies}
+        employees={employees}
+      />
     </div>
   )
 }

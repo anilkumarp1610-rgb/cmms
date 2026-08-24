@@ -4,7 +4,9 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import Breadcrumbs from '../components/Breadcrumbs'
 import SearchableSelect from '../components/SearchableSelect'
+import StatusSwitch from '../components/StatusSwitch'
 
 type Equipment = { id: number; equipment_name?: string }
 type SparesConfig = {
@@ -36,7 +38,18 @@ export default function SparesConfigPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
   const [itemLabel, setItemLabel] = useState('')
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(configs, 25)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredConfigs = configs.filter((item) => {
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [item.equipment_name, item.equipment_type_name, item.item_name, item.item_code].filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(filteredConfigs, 25)
 
   const loadData = async () => {
     setLoading(true)
@@ -138,6 +151,7 @@ export default function SparesConfigPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
+          <Breadcrumbs items={[{ label: 'Equipment', to: '/masters/equipment' }, { label: 'Setup', to: '/masters/equipment/setup' }, { label: 'Spares Config.' }]} />
           <h1 className="text-2xl font-semibold">Spares Config.</h1>
           <p className="text-sm text-slate-500">Map spare parts to the equipment they're installed on.</p>
         </div>
@@ -150,7 +164,12 @@ export default function SparesConfigPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search mapping" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search mapping"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -189,7 +208,7 @@ export default function SparesConfigPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 
@@ -219,10 +238,7 @@ export default function SparesConfigPage() {
                 <input type="number" className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.installed_qty} onChange={(e) => setForm({ ...form, installed_qty: e.target.value })} />
               </Field>
               <Field label="Status">
-                <select className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
+                <StatusSwitch value={form.status} onChange={(value) => setForm({ ...form, status: value })} />
               </Field>
             </div>
             {message ? <p className="mt-3 text-sm text-red-500">{message}</p> : null}

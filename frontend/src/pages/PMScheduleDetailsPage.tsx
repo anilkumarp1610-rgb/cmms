@@ -138,7 +138,7 @@ export default function PMScheduleDetailsPage() {
     }
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(items, 25)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(items, 25)
 
   return (
     <div className="space-y-6">
@@ -191,7 +191,7 @@ export default function PMScheduleDetailsPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
         {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
       </div>
 

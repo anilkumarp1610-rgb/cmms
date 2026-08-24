@@ -34,7 +34,18 @@ export default function CompanyPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState({ address: '', pincode: '', email: '', telephone: '', site: '', state_id: '', city_id: '' })
   const [message, setMessage] = useState('')
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(companies, 25)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredCompanies = companies.filter((item) => {
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      const haystack = [item.company_name, item.city_name, item.state_name, item.pincode].filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(term)) return false
+    }
+    return true
+  })
+
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(filteredCompanies, 25)
 
   const loadCompanies = async () => {
     setLoading(true)
@@ -148,7 +159,12 @@ export default function CompanyPage() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
           <Search size={16} className="text-slate-400" />
-          <input className="w-full outline-none" placeholder="Search company" />
+          <input
+            className="w-full outline-none"
+            placeholder="Search company"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">Loading...</p>
@@ -197,7 +213,7 @@ export default function CompanyPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

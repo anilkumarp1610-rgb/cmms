@@ -3,6 +3,7 @@ import { apiFetch } from '../lib/api'
 import { Search } from 'lucide-react'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import Breadcrumbs from '../components/Breadcrumbs'
 
 type StockRow = {
   id: number
@@ -20,7 +21,7 @@ export default function StockReportPage() {
   const [rows, setRows] = useState<StockRow[]>([])
   const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(rows, 25)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(rows, 25)
 
   const loadData = async (search: string) => {
     setLoading(true)
@@ -48,6 +49,7 @@ export default function StockReportPage() {
   return (
     <div className="space-y-6">
       <div>
+        <Breadcrumbs items={[{ label: 'Materials', to: '/masters/materials' }, { label: 'Setup', to: '/masters/materials/setup' }, { label: 'Stock Report' }]} />
         <h1 className="text-2xl font-semibold">Stock Report</h1>
         <p className="text-sm text-slate-500">Current stock levels computed from material transactions.</p>
       </div>
@@ -105,7 +107,7 @@ export default function StockReportPage() {
             </table>
           </div>
         )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
       </div>
     </div>
   )

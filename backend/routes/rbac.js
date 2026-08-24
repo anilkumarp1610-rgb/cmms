@@ -23,10 +23,11 @@ router.get('/roles', async (req, res) => {
   try {
     const pool = await getPool();
     const result = await pool.request().query(`
-      SELECT Web_Application_Role_Id AS id, Web_Application_Role_Name AS name,
-             CASE WHEN Web_Application_Role_Active = 1 THEN 'Active' ELSE 'Inactive' END AS status
-      FROM M_SA_Web_Application_Roles
-      ORDER BY Web_Application_Role_Id
+      SELECT r.Web_Application_Role_Id AS id, r.Web_Application_Role_Name AS name,
+             CASE WHEN r.Web_Application_Role_Active = 1 THEN 'Active' ELSE 'Inactive' END AS status,
+             (SELECT COUNT(*) FROM C_SA_Web_Application_Employee_Roles_Access ERA WHERE ERA.Role_id = r.Web_Application_Role_Id) AS assigned_employees
+      FROM M_SA_Web_Application_Roles r
+      ORDER BY r.Web_Application_Role_Id
     `);
     res.json(result.recordset);
   } catch (error) {
@@ -236,47 +237,66 @@ router.delete('/employee-roles/:id', async (req, res) => {
   }
 });
 
-// What the CURRENT logged-in user can see/do. Bootstrap-safe default: an employee with
-// no role assignment yet gets full access (fail-open) so rolling this feature out doesn't
-// lock anyone out before roles have actually been assigned via the admin UI.
+// Role_Id 1 = 'Super Admin' (confirmed live in M_SA_Web_Application_Roles) - having this role
+// from EITHER source below grants the same full-access bypass as the legacy IsSA column, since
+// several already-configured employees hold this role by name but not the column, and Security
+// page access itself depends on being recognized as super admin (see Layout.tsx's showSecurity).
+const SUPER_ADMIN_ROLE_ID = 1;
+
+// What the CURRENT logged-in user can see/do. Every route in the app is gated on this (see
+// RouteGuard.tsx) - not just nav-link hiding. An employee's applicable roles are the UNION of
+// their direct Web_Application_Role_Id (Employee Master's single-role field) and whatever's in
+// the older C_SA_Web_Application_Employee_Roles_Access table (department/sub-department-scoped,
+// managed from the Security page) - both resolve through the same
+// C_SA_Web_Application_Roles_Access permission table. Fail-CLOSED by explicit client direction
+// (2026-08-24): an employee with no role from either source gets menus: [] (only the dashboard,
+// gated with menuUrl: null in the frontend, stays reachable) rather than the previous fail-open
+// full-access default - most live employees currently have no role assigned, so this is a real,
+// immediate behavior change, not just a new safety net.
 router.get('/my-access', async (req, res) => {
   try {
     const pool = await getPool();
 
     const empRow = await pool.request()
       .input('id', sql.Int, req.user.id)
-      .query(`SELECT IsSA AS is_sa FROM m_hr_employees WHERE Emloyee_Id = @id`);
-    const isSA = Boolean(empRow.recordset[0]?.is_sa);
+      .query(`SELECT IsSA AS is_sa, Web_Application_Role_Id AS direct_role_id FROM m_hr_employees WHERE Emloyee_Id = @id`);
+    const employee = empRow.recordset[0];
+    const isSAColumn = Boolean(employee?.is_sa);
 
-    const allMenus = await pool.request().query(`
-      SELECT F.Web_Application_Menu_Id AS menu_id, F.Web_Application_Menu_Url AS url,
-             M.Web_Application_Models_Id AS module_id, M.Web_Application_Models_Name AS module_name
-      FROM M_SA_Web_Application_Menus F
-      JOIN M_SA_Web_Application_Models M ON M.Web_Application_Models_Id = F.Web_Application_Module_Id
-      WHERE F.Web_Application_Menu_Active = 1
-    `);
+    const roleIds = new Set();
+    if (employee?.direct_role_id) roleIds.add(employee.direct_role_id);
+    const multiRoleRows = await pool.request()
+      .input('id', sql.Int, req.user.id)
+      .query(`SELECT DISTINCT Role_id FROM C_SA_Web_Application_Employee_Roles_Access WHERE Emloyee_Id = @id`);
+    multiRoleRows.recordset.forEach((r) => roleIds.add(r.Role_id));
 
-    if (isSA) {
+    const isSuperAdmin = isSAColumn || roleIds.has(SUPER_ADMIN_ROLE_ID);
+
+    if (isSuperAdmin) {
+      const allMenus = await pool.request().query(`
+        SELECT F.Web_Application_Menu_Id AS menu_id, F.Web_Application_Menu_Url AS url,
+               M.Web_Application_Models_Id AS module_id, M.Web_Application_Models_Name AS module_name
+        FROM M_SA_Web_Application_Menus F
+        JOIN M_SA_Web_Application_Models M ON M.Web_Application_Models_Id = F.Web_Application_Module_Id
+        WHERE F.Web_Application_Menu_Active = 1
+      `);
       return res.json({
         isSuperAdmin: true,
         unrestricted: true,
+        roleNames: ['Super Admin'],
         menus: allMenus.recordset.map((m) => ({ ...m, edit_access: 1, insert_access: 1, delete_access: 1, all_access: 1 })),
       });
     }
 
-    const roleRows = await pool.request()
-      .input('id', sql.Int, req.user.id)
-      .query(`SELECT DISTINCT Role_id FROM C_SA_Web_Application_Employee_Roles_Access WHERE Emloyee_Id = @id`);
-
-    if (!roleRows.recordset.length) {
-      return res.json({
-        isSuperAdmin: false,
-        unrestricted: true,
-        menus: allMenus.recordset.map((m) => ({ ...m, edit_access: 1, insert_access: 1, delete_access: 1, all_access: 1 })),
-      });
+    if (!roleIds.size) {
+      return res.json({ isSuperAdmin: false, unrestricted: false, roleNames: [], menus: [] });
     }
 
-    const roleIds = roleRows.recordset.map((r) => r.Role_id);
+    const roleIdList = Array.from(roleIds);
+    const roleNameRows = await pool.request()
+      .query(`SELECT Web_Application_Role_Name FROM M_SA_Web_Application_Roles WHERE Web_Application_Role_Id IN (${roleIdList.join(',')})`);
+    const roleNames = roleNameRows.recordset.map((r) => r.Web_Application_Role_Name);
+
     const access = await pool.request().query(`
       SELECT M.Web_Application_Models_Id AS module_id, M.Web_Application_Models_Name AS module_name,
              F.Web_Application_Menu_Id AS menu_id, F.Web_Application_Menu_Url AS url,
@@ -285,11 +305,11 @@ router.get('/my-access', async (req, res) => {
       FROM C_SA_Web_Application_Roles_Access R
       JOIN M_SA_Web_Application_Menus F ON F.Web_Application_Menu_Id = R.SubModule_Id
       JOIN M_SA_Web_Application_Models M ON M.Web_Application_Models_Id = F.Web_Application_Module_Id
-      WHERE R.Role_Id IN (${roleIds.join(',')}) AND R.Role_Access_Active = 1 AND F.Web_Application_Menu_Active = 1
+      WHERE R.Role_Id IN (${roleIdList.join(',')}) AND R.Role_Access_Active = 1 AND F.Web_Application_Menu_Active = 1
       GROUP BY M.Web_Application_Models_Id, M.Web_Application_Models_Name, F.Web_Application_Menu_Id, F.Web_Application_Menu_Url
     `);
 
-    res.json({ isSuperAdmin: false, unrestricted: false, menus: access.recordset });
+    res.json({ isSuperAdmin: false, unrestricted: false, roleNames, menus: access.recordset });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to resolve access' });

@@ -2,13 +2,14 @@ const express = require('express');
 const router = express.Router();
 const sql = require('mssql');
 
-// T_CMMS_PokaYoke_Details has no PHP controller anywhere in the reference app - same situation as
-// Audit Register and LORR Register. PokaYoke here = a per-station mistake-proofing register:
-// Prevention/Detection type, which operation it guards, monitoring frequency, and who's
-// responsible. Built from the live schema alone (24 real rows). Scoped to this table only -
-// T_CMMS_PokaYoke_Assignment_Details / _Checklist_Config_Details / _Checklist_Answers and the
-// Pokayoke_GraphN analytics tables are a materially bigger execution/scoring layer on top of this
-// register and were deliberately left out (see the plan doc).
+// T_CMMS_PokaYoke_Details (application_old_new/controllers/PokaYoke/PokaYoke_Register.php).
+// PokaYoke here = a per-station mistake-proofing register: Prevention/Detection type, which
+// operation it guards, monitoring frequency, and who's responsible. Built from the live schema
+// (24 real rows). Also carries checklist-point config CRUD and schedule/occurrence generation
+// below - the two sub-workflows PokaYoke_Register.php bundles into the same controller
+// (Save_Update_Checklist_Point()/View_Checklist_Points(), Save_Update_Schedule()) that were
+// deliberately deferred in the original pass in favor of just the execution layer
+// (pokaYokeAssignments.js).
 const getPool = async () => {
   const config = {
     user: process.env.DB_USER,
@@ -225,6 +226,226 @@ router.delete('/:id', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to delete PokaYoke entry' });
+  }
+});
+
+// Checklist-point config (Save_Update_Checklist_Point()/View_Checklist_Points()) - defines WHAT
+// checklist points exist for a PokaYoke entry. Distinct from pokaYokeAssignments.js's
+// GET/POST /:id/checklist, which is scoped to ANSWERING an assignment against this template.
+router.get('/:id/checklist-config', async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const pool = await getPool();
+    const result = await pool.request().input('id', sql.Int, id).query(`
+      SELECT Checklist_Id AS id, Checklist_Ref_No AS reference_no, Checklist_Point AS checklist_point,
+             Checklist_Description AS checklist_description, Standard_Condition AS standard_condition,
+             CASE WHEN Status = 1 THEN 'Active' ELSE 'Inactive' END AS status
+      FROM T_CMMS_PokaYoke_Checklist_Config_Details WHERE PokaYoke_Ref_No = @id ORDER BY Checklist_Id DESC`);
+    res.json(result.recordset);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to fetch checklist config' });
+  }
+});
+
+router.post('/:id/checklist-config', async (req, res) => {
+  const { id } = req.params;
+  const { checklist_point, checklist_description, standard_condition } = req.body;
+
+  if (!checklist_point) {
+    return res.status(400).json({ message: 'checklist_point is required' });
+  }
+
+  try {
+    const pool = await getPool();
+    const pokaYokeRow = await pool.request().input('id', sql.Int, id).query('SELECT Reference_No FROM T_CMMS_PokaYoke_Details WHERE PokaYoka_Id = @id');
+    if (!pokaYokeRow.recordset.length) {
+      return res.status(404).json({ message: 'PokaYoke entry not found' });
+    }
+
+    const maxRow = await pool.request().query('SELECT ISNULL(MAX(Reference_No), 0) + 1 AS nextNo FROM T_CMMS_PokaYoke_Checklist_Config_Details');
+    const nextNo = maxRow.recordset[0].nextNo;
+    const referenceNo = `CHECK/${new Date().getFullYear()}/${String(nextNo).padStart(4, '0')}`;
+
+    const inserted = await pool.request()
+      .input('poka_yoke_ref_no', sql.Int, id)
+      .input('reference_no', sql.Int, nextNo)
+      .input('checklist_ref_no', sql.VarChar, referenceNo)
+      .input('checklist_point', sql.VarChar, checklist_point)
+      .input('checklist_description', sql.VarChar, checklist_description || '')
+      .input('standard_condition', sql.VarChar, standard_condition || '')
+      .input('created_by', sql.Int, req.user.id)
+      .query(`INSERT INTO T_CMMS_PokaYoke_Checklist_Config_Details
+                (Checklist_Ref_No, Reference_No, PokaYoke_Ref_No, Checklist_Point, Checklist_Description, Standard_Condition, Status, Created_By, Created_Date)
+              OUTPUT INSERTED.Checklist_Id AS id
+              VALUES (@checklist_ref_no, @reference_no, @poka_yoke_ref_no, @checklist_point, @checklist_description, @standard_condition, 1, @created_by, GETDATE())`);
+
+    res.status(201).json({ id: inserted.recordset[0].id });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to save checklist point' });
+  }
+});
+
+router.put('/checklist-config/:configId', async (req, res) => {
+  const { configId } = req.params;
+  const { checklist_point, checklist_description, standard_condition, status } = req.body;
+
+  try {
+    const pool = await getPool();
+    await pool.request()
+      .input('id', sql.Int, configId)
+      .input('checklist_point', sql.VarChar, checklist_point || '')
+      .input('checklist_description', sql.VarChar, checklist_description || '')
+      .input('standard_condition', sql.VarChar, standard_condition || '')
+      .input('active', sql.Bit, status === 'Inactive' ? 0 : 1)
+      .input('modified_by', sql.Int, req.user.id)
+      .query(`UPDATE T_CMMS_PokaYoke_Checklist_Config_Details SET
+                Checklist_Point = @checklist_point, Checklist_Description = @checklist_description,
+                Standard_Condition = @standard_condition, Status = @active,
+                Modified_By = @modified_by, Modified_Date = GETDATE()
+              WHERE Checklist_Id = @id`);
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to update checklist point' });
+  }
+});
+
+// Shared AssignRefNo sequence lookup (PYKASS/{year}/{seq}, matching live data exactly) - used by
+// both single-assignment creation and bulk schedule generation below.
+const nextAssignRefNo = async (pool, year) => {
+  const maxRow = await pool.request()
+    .input('prefix', sql.VarChar, `PYKASS/${year}/%`)
+    .query("SELECT ISNULL(MAX(CAST(RIGHT(AssignRefNo, 4) AS INT)), 0) + 1 AS nextSeq FROM T_CMMS_PokaYoke_Assignment_Details WHERE AssignRefNo LIKE @prefix");
+  return `PYKASS/${year}/${String(maxRow.recordset[0].nextSeq).padStart(4, '0')}`;
+};
+
+// Single one-off assignment - the manual counterpart to bulk generate-schedule below, for when a
+// PokaYoke needs one ad-hoc check rather than a recurring occurrence series.
+router.post('/:id/create-assignment', async (req, res) => {
+  const { id } = req.params;
+  const { assign_date, assign_to_employee_id, frequency_id, checklist_reqd } = req.body;
+
+  if (!assign_date || !assign_to_employee_id) {
+    return res.status(400).json({ message: 'assign_date and assign_to_employee_id are required' });
+  }
+
+  try {
+    const pool = await getPool();
+    const pokaYokeRow = await pool.request().input('id', sql.Int, id)
+      .query('SELECT Reference_No, Monitoring_Frequency FROM T_CMMS_PokaYoke_Details WHERE PokaYoka_Id = @id');
+    if (!pokaYokeRow.recordset.length) {
+      return res.status(404).json({ message: 'PokaYoke entry not found' });
+    }
+    const { Reference_No: referenceNo, Monitoring_Frequency: defaultFrequencyId } = pokaYokeRow.recordset[0];
+    const effectiveFrequencyId = frequency_id || defaultFrequencyId || null;
+
+    const year = new Date(assign_date).getFullYear();
+    const assignRefNo = await nextAssignRefNo(pool, year);
+
+    const inserted = await pool.request()
+      .input('pokayoke_id', sql.Int, id)
+      .input('assign_ref_no', sql.VarChar, assignRefNo)
+      .input('reference_no', sql.Int, referenceNo)
+      .input('assign_date', sql.Date, assign_date)
+      .input('assign_to', sql.Int, assign_to_employee_id)
+      .input('frequency_id', sql.Int, effectiveFrequencyId)
+      .input('checklist_reqd', sql.Bit, checklist_reqd ? 1 : 0)
+      .input('created_by', sql.Int, req.user.id)
+      .query(`INSERT INTO T_CMMS_PokaYoke_Assignment_Details
+                (PokaYoke_Id, AssignRefNo, Reference_No, AssignDate, AssignTo, AssignStatus, Frequency_Id, ChecklistReqd, Company_Application_Id, Created_By, Created_Date)
+              OUTPUT INSERTED.AssignId AS id
+              VALUES (@pokayoke_id, @assign_ref_no, @reference_no, @assign_date, @assign_to, 1, @frequency_id, @checklist_reqd, 'Reydel01', @created_by, GETDATE())`);
+
+    res.status(201).json({ id: inserted.recordset[0].id, assign_ref_no: assignRefNo });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to create assignment' });
+  }
+});
+
+// Schedule/occurrence generation (PokaYoke_model::save_pokaYoke_Schedule()) - the "Assign" step:
+// bulk-creates one T_CMMS_PokaYoke_Assignment_Details row per calendar occurrence between
+// start_date/end_date, stepping by the chosen Frequency (1 Daily / 2 Weekly / 4 Monthly by
+// day-of-month). Dates are computed directly in JS rather than joining the reference app's
+// M_SA_Calendar_Detail tables, which isn't guaranteed to have coverage for an arbitrary future
+// range - same effect, one fewer table dependency.
+router.post('/:id/generate-schedule', async (req, res) => {
+  const { id } = req.params;
+  const { frequency_id, start_date, end_date, assign_to_employee_id, checklist_reqd } = req.body;
+
+  if (!frequency_id || !start_date || !end_date || !assign_to_employee_id) {
+    return res.status(400).json({ message: 'frequency_id, start_date, end_date and assign_to_employee_id are required' });
+  }
+
+  const freqId = Number(frequency_id);
+  const start = new Date(start_date);
+  const end = new Date(end_date);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+    return res.status(400).json({ message: 'Invalid date range' });
+  }
+
+  const dates = [];
+  const cursor = new Date(start);
+  const stepDays = freqId === 2 ? 7 : 1;
+  if (freqId === 4) {
+    while (cursor <= end) {
+      dates.push(new Date(cursor));
+      cursor.setMonth(cursor.getMonth() + 1);
+    }
+  } else {
+    while (cursor <= end) {
+      dates.push(new Date(cursor));
+      cursor.setDate(cursor.getDate() + stepDays);
+    }
+  }
+
+  if (!dates.length) {
+    return res.status(400).json({ message: 'Date range produced no occurrences' });
+  }
+
+  try {
+    const pool = await getPool();
+    const pokaYokeRow = await pool.request().input('id', sql.Int, id).query('SELECT Reference_No FROM T_CMMS_PokaYoke_Details WHERE PokaYoka_Id = @id');
+    if (!pokaYokeRow.recordset.length) {
+      return res.status(404).json({ message: 'PokaYoke entry not found' });
+    }
+    const referenceNo = pokaYokeRow.recordset[0].Reference_No;
+
+    const seqByYear = {};
+    let created = 0;
+    for (const date of dates) {
+      const year = date.getFullYear();
+      if (seqByYear[year] === undefined) {
+        const maxRow = await pool.request()
+          .input('prefix', sql.VarChar, `PYKASS/${year}/%`)
+          .query("SELECT ISNULL(MAX(CAST(RIGHT(AssignRefNo, 4) AS INT)), 0) AS maxSeq FROM T_CMMS_PokaYoke_Assignment_Details WHERE AssignRefNo LIKE @prefix");
+        seqByYear[year] = maxRow.recordset[0].maxSeq;
+      }
+      seqByYear[year] += 1;
+      const assignRefNo = `PYKASS/${year}/${String(seqByYear[year]).padStart(4, '0')}`;
+
+      await pool.request()
+        .input('pokayoke_id', sql.Int, id)
+        .input('assign_ref_no', sql.VarChar, assignRefNo)
+        .input('reference_no', sql.Int, referenceNo)
+        .input('assign_date', sql.Date, date)
+        .input('assign_to', sql.Int, assign_to_employee_id)
+        .input('frequency_id', sql.Int, freqId)
+        .input('checklist_reqd', sql.Bit, checklist_reqd ? 1 : 0)
+        .input('created_by', sql.Int, req.user.id)
+        .query(`INSERT INTO T_CMMS_PokaYoke_Assignment_Details
+                  (PokaYoke_Id, AssignRefNo, Reference_No, AssignDate, AssignTo, AssignStatus, Frequency_Id, ChecklistReqd, Company_Application_Id, Created_By, Created_Date)
+                VALUES (@pokayoke_id, @assign_ref_no, @reference_no, @assign_date, @assign_to, 1, @frequency_id, @checklist_reqd, 'Reydel01', @created_by, GETDATE())`);
+      created += 1;
+    }
+
+    res.status(201).json({ created });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to generate schedule' });
   }
 });
 

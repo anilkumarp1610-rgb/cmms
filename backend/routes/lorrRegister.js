@@ -2,12 +2,14 @@ const express = require('express');
 const router = express.Router();
 const sql = require('mssql');
 
-// T_CMMS_LORR_Register has no PHP controller anywhere in the reference app - only the Category
-// and Frequency masters exist there (LORR_Category.php / LORR_Frequency.php). "LORR" = Legal &
-// Other Requirements Register, a standard EHS/compliance-tracking table (Acts/Rules, renewal
-// frequency, next compliance date, responsible employee/department). Built from the live schema
-// alone (6 real rows). Two related tables exist but are effectively unused (T_CMMS_LORR_Schedule
-// and T_CMMS_LORR_History_DMS each have exactly 1 row) - out of scope for now, flagged in the plan.
+// T_CMMS_LORR_Register (application_old_new/controllers/LORR/LORR_Register.php,
+// My_LORR_Register.php, LORR_Graph.php + LORR_model.php). "LORR" = Legal & Other Requirements
+// Register, a standard EHS/compliance-tracking table (Acts/Rules, renewal frequency, next
+// compliance date, responsible employee/department). Status is raw int with no backing master
+// table in the reference app (no M_CMMS_LORR_Status exists) - 0/NULL = Planned (not yet
+// scheduled/complied), 1 = Actual (a compliance cycle has been recorded via
+// T_CMMS_LORR_Schedule, see lorrSchedule.js). Exposed here as a computed status_label rather than
+// joined to the generic M_SA_Status_Master, which doesn't carry this module's real semantics.
 const getPool = async () => {
   const config = {
     user: process.env.DB_USER,
@@ -49,7 +51,8 @@ const SELECT_FIELDS = `
   sd.SubDepartment_Name AS sub_department_name,
   r.HOD AS hod,
   r.Status AS status_id,
-  s.Status_Name AS status_name
+  CASE WHEN r.Status = 1 THEN 'Complied' ELSE 'Planned' END AS status_name,
+  DATEDIFF(DAY, CAST(GETDATE() AS DATE), r.Next_Compliance_Date) AS due_in_days
 `;
 
 const FROM_JOIN = `
@@ -59,13 +62,12 @@ const FROM_JOIN = `
   LEFT JOIN M_HR_Employees emp ON emp.Emloyee_Id = r.Emloyee_Id
   LEFT JOIN M_OS_Departments d ON d.Department_Id = r.Department_Id
   LEFT JOIN M_OS_SubDepartments sd ON sd.SubDepartment_Id = r.SubDepartment_Id
-  LEFT JOIN M_SA_Status_Master s ON s.Status_Id = r.Status
 `;
 
 router.get('/', async (req, res) => {
   const {
     search, category_id, frequency_id, department_id, sub_department_id,
-    status_id, schedule_compliance, date_from, date_to,
+    status_id, schedule_compliance, date_from, date_to, responsible_employee_id,
   } = req.query;
 
   try {
@@ -109,6 +111,10 @@ router.get('/', async (req, res) => {
       request.input('date_to', sql.Date, date_to);
       where.push('r.Next_Compliance_Date <= @date_to');
     }
+    if (responsible_employee_id) {
+      request.input('responsible_employee_id', sql.Int, responsible_employee_id);
+      where.push('r.Emloyee_Id = @responsible_employee_id');
+    }
 
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const result = await request.query(`SELECT TOP 300 ${SELECT_FIELDS} ${FROM_JOIN} ${whereSql} ORDER BY r.LORR_Id DESC`);
@@ -116,6 +122,64 @@ router.get('/', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to fetch LORR register entries' });
+  }
+});
+
+// Dashboard (application_old_new/LORR/LORR_Graph.php) - monthly Planned(0)/Actual(1) split for a
+// given year, plus count-by-Category/Frequency/Department breakdowns. HOD and the hardcoded-2019
+// Frequency_of_Renewal chart from the reference aren't reproduced - free-text HOD isn't a
+// meaningful grouping key and the hardcoded year makes that second chart dead weight even in the
+// original.
+router.get('/dashboard-stats', async (req, res) => {
+  const year = req.query.year ? Number(req.query.year) : new Date().getFullYear();
+
+  try {
+    const pool = await getPool();
+    const monthly = await pool.request()
+      .input('year', sql.Int, year)
+      .query(`SELECT MONTH(r.Created_Date) AS month, CASE WHEN r.Status = 1 THEN 'Complied' ELSE 'Planned' END AS status_name, COUNT(*) AS count
+              FROM T_CMMS_LORR_Register r
+              WHERE YEAR(r.Created_Date) = @year
+              GROUP BY MONTH(r.Created_Date), CASE WHEN r.Status = 1 THEN 'Complied' ELSE 'Planned' END`);
+
+    const totals = await pool.request()
+      .input('year', sql.Int, year)
+      .query(`SELECT CASE WHEN r.Status = 1 THEN 'Complied' ELSE 'Planned' END AS status_name, COUNT(*) AS count
+              FROM T_CMMS_LORR_Register r
+              WHERE YEAR(r.Created_Date) = @year
+              GROUP BY CASE WHEN r.Status = 1 THEN 'Complied' ELSE 'Planned' END`);
+
+    const totalRow = await pool.request()
+      .input('year', sql.Int, year)
+      .query('SELECT COUNT(*) AS total FROM T_CMMS_LORR_Register WHERE YEAR(Created_Date) = @year');
+
+    const byCategory = await pool.request()
+      .query(`SELECT c.Category_Name AS name, COUNT(*) AS count FROM T_CMMS_LORR_Register r
+              LEFT JOIN M_CMMS_LORR_Category c ON c.Category_Id = r.Category_Id
+              GROUP BY c.Category_Name ORDER BY COUNT(*) DESC`);
+
+    const byFrequency = await pool.request()
+      .query(`SELECT f.Frequency_Name AS name, COUNT(*) AS count FROM T_CMMS_LORR_Register r
+              LEFT JOIN M_CMMS_LORR_Frequency f ON f.Frequency_Id = r.Frequency_of_Renewal
+              GROUP BY f.Frequency_Name ORDER BY COUNT(*) DESC`);
+
+    const byDepartment = await pool.request()
+      .query(`SELECT d.Department_Name AS name, COUNT(*) AS count FROM T_CMMS_LORR_Register r
+              LEFT JOIN M_OS_Departments d ON d.Department_Id = r.Department_Id
+              GROUP BY d.Department_Name ORDER BY COUNT(*) DESC`);
+
+    res.json({
+      year,
+      total: totalRow.recordset[0]?.total || 0,
+      monthly: monthly.recordset,
+      totals: totals.recordset,
+      by_category: byCategory.recordset,
+      by_frequency: byFrequency.recordset,
+      by_department: byDepartment.recordset,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to fetch LORR dashboard stats' });
   }
 });
 

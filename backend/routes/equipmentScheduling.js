@@ -82,7 +82,7 @@ const FROM_JOIN = `
 
 router.get('/', async (req, res) => {
   const {
-    search, year, week_id, cell_id, equipment_id, frequency_id, maintenance_type_id,
+    search, year, week_id, cell_id, equipment_id, equipment_type_id, frequency_id, maintenance_type_id,
     status, assign_to_employee_id, date_from, date_to,
   } = req.query;
 
@@ -110,6 +110,10 @@ router.get('/', async (req, res) => {
     if (equipment_id) {
       request.input('equipment_id', sql.Int, equipment_id);
       where.push('v.Equipment_Id = @equipment_id');
+    }
+    if (equipment_type_id) {
+      request.input('equipment_type_id', sql.Int, equipment_type_id);
+      where.push('eq.EquipmentType_Id = @equipment_type_id');
     }
     if (frequency_id) {
       request.input('frequency_id', sql.Int, frequency_id);
@@ -142,6 +146,84 @@ router.get('/', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Unable to fetch equipment scheduling entries' });
+  }
+});
+
+// Breakdown Monitor (application_old_new/Audit/Horizontal_Deployment.php, mislabeled - it's
+// actually a "roll out this corrective action as N scheduled follow-ups" workflow off a Breakdown
+// Entry, not an Audit feature; the model's save_Breakdown_monitor() confirms it just bulk-inserts
+// into this same T_CMMS_Assignment_Details_v2 table with Break_Down_Id set). Recurrence spacing
+// mirrors the PHP model's per-Frequency_Id week/year increments exactly (verified against the
+// real M_CMS_Frequency rows: 2=Weekly +1wk, 3=Fortnightly +2wk, 4=Monthly +4wk, 5=Bi Monthly +8wk,
+// 6=Quarterly +13wk, 7=Half Yearly +26wk, 8=Yearly +1yr, 9=3 Yearly +3yr, 10=5 Yearly +5yr;
+// Frequency_Id 1/Daily has no case in the reference model either, so recurrence > 1 is a no-op
+// for Daily here too, matching that behavior rather than inventing a daily increment.
+const WEEK_INCREMENTS = { 2: 1, 3: 2, 4: 4, 5: 8, 6: 13, 7: 26 };
+const YEAR_INCREMENTS = { 8: 1, 9: 3, 10: 5 };
+
+router.post('/breakdown-monitor', async (req, res) => {
+  const { break_down_id, cell_id, equipment_id, year, week_id, frequency_id, maintenance_type_id, assign_date, recurrence } = req.body;
+
+  if (!break_down_id || !equipment_id || !assign_date) {
+    return res.status(400).json({ message: 'break_down_id, equipment_id, and assign_date are required' });
+  }
+
+  try {
+    const pool = await getPool();
+
+    let maintTypeCode = 'MT';
+    if (maintenance_type_id) {
+      const mt = await pool.request().input('id', sql.Int, maintenance_type_id)
+        .query('SELECT MaintenenceTypes_Code AS code FROM M_CMS_MaintenenceTypes WHERE MaintenenceTypes_Id = @id');
+      if (mt.recordset[0]) maintTypeCode = mt.recordset[0].code;
+    }
+
+    const count = Math.max(1, Number(recurrence) || 1);
+    const createdIds = [];
+    let currentYear = Number(year) || new Date().getFullYear();
+    let currentWeekId = week_id ? Number(week_id) : null;
+
+    for (let i = 0; i < count; i += 1) {
+      if (i > 0) {
+        if (WEEK_INCREMENTS[frequency_id] && currentWeekId) {
+          currentWeekId += WEEK_INCREMENTS[frequency_id];
+        } else if (YEAR_INCREMENTS[frequency_id]) {
+          currentYear += YEAR_INCREMENTS[frequency_id];
+        }
+      }
+
+      const maxRow = await pool.request().query('SELECT MAX(AssignId) AS maxId FROM T_CMMS_Assignment_Details_v2');
+      const nextId = (maxRow.recordset[0].maxId || 0) + 1;
+      const referenceNo = `${maintTypeCode}/${currentYear}/${nextId}`;
+
+      const inserted = await pool.request()
+        .input('reference_no', sql.VarChar, referenceNo)
+        .input('break_down_id', sql.Int, break_down_id)
+        .input('cell_id', sql.Int, cell_id || null)
+        .input('equipment_id', sql.Int, equipment_id)
+        .input('year', sql.VarChar, String(currentYear))
+        .input('week_id', sql.Int, currentWeekId || null)
+        .input('frequency_id', sql.Int, frequency_id || null)
+        .input('maintenance_type_id', sql.Int, maintenance_type_id || null)
+        .input('assign_date', sql.Date, assign_date)
+        .input('app_id', sql.VarChar, 'Reydel01')
+        .input('created_by', sql.Int, req.user.id)
+        .query(`INSERT INTO T_CMMS_Assignment_Details_v2 (
+                  AssignRefNo, Break_Down_Id, Cell_Id, Equipment_Id, Year, WeekID, Frequency_Id, MaintenenceTypeId,
+                  AssignStatus, AssignDate, Company_Application_Id, Created_By, Created_Date
+                )
+                VALUES (
+                  @reference_no, @break_down_id, @cell_id, @equipment_id, @year, @week_id, @frequency_id, @maintenance_type_id,
+                  'Planned', @assign_date, @app_id, @created_by, GETDATE()
+                );
+                SELECT SCOPE_IDENTITY() AS id;`);
+      createdIds.push(inserted.recordset[0].id);
+    }
+
+    res.status(201).json({ created: createdIds.length, ids: createdIds });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Unable to create breakdown monitor schedule' });
   }
 });
 

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ChevronRight, Star, Tag, Wrench } from 'lucide-react'
+import { ChevronRight, Star, Tag, Wrench } from 'lucide-react'
+import Breadcrumbs from '../components/Breadcrumbs'
 
 const setupLinks = [
   { to: '/masters/vendor-types', label: 'Type', description: 'Vendor type classifications.', icon: Wrench },
@@ -11,10 +12,7 @@ export default function VendorSetupPage() {
   return (
     <div className="space-y-6">
       <div>
-        <Link to="/masters/vendors" className="mb-1 flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
-          <ArrowLeft size={14} />
-          Back to Vendors
-        </Link>
+        <Breadcrumbs items={[{ label: 'Vendors', to: '/masters/vendors' }, { label: 'Setup' }]} />
         <h1 className="text-2xl font-semibold">Vendor Setup</h1>
         <p className="text-sm text-slate-500">Manage the lookup masters used by the Vendor form.</p>
       </div>

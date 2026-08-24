@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowLeftRight, ArrowRight, BarChart3, Boxes, ChevronRight, ClipboardCheck, Layers, MapPin, Palette, Ruler, Tag, Shapes } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, BarChart3, Boxes, ChevronRight, ClipboardCheck, Layers, MapPin, Palette, Ruler, Tag, Shapes } from 'lucide-react'
+import Breadcrumbs from '../components/Breadcrumbs'
 
 const masterLinks = [
   { to: '/masters/item-colours', label: 'Colour', description: 'Material colour classifications.', icon: Palette },
@@ -14,13 +15,14 @@ const masterLinks = [
 
 const inOutLinks = [
   { to: '/masters/material-inward', label: 'Material Inward', description: 'Record incoming material against a vendor.', icon: ArrowLeft },
-  { to: '/masters/material-outward', label: 'Material Outward', description: 'Record material issued to a department/equipment.', icon: ArrowRight },
+  { to: '/masters/material-outward', label: 'Material Outward', description: 'Issue material against already-approved spares requests.', icon: ArrowRight },
   { to: '/masters/spares-approval', label: 'Spares Approval', description: 'Review and approve/reject spares requests.', icon: ClipboardCheck },
 ]
 
 const reportLinks = [
   { to: '/masters/stock-report', label: 'Stock Report', description: 'Current stock levels computed from transactions.', icon: BarChart3 },
   { to: '/masters/inout-report', label: 'InOut Report', description: 'Ledger of all material inward/outward transactions.', icon: BarChart3 },
+  { to: '/masters/reorder-report', label: 'Reorder Report', description: 'Items at or below their Min/Reorder level, with a Create PR action.', icon: AlertTriangle },
 ]
 
 function LinkGrid({ links }: { links: typeof masterLinks }) {
@@ -52,10 +54,7 @@ export default function MaterialSetupPage() {
   return (
     <div className="space-y-8">
       <div>
-        <Link to="/masters/materials" className="mb-1 flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
-          <ArrowLeftRight size={14} />
-          Back to Materials
-        </Link>
+        <Breadcrumbs items={[{ label: 'Materials', to: '/masters/materials' }, { label: 'Setup' }]} />
         <h1 className="text-2xl font-semibold">Material Setup</h1>
         <p className="text-sm text-slate-500">Manage the lookup masters used by the Material form, plus Material In/Out workflows.</p>
       </div>

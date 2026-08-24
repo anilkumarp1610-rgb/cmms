@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/api'
 import { Link } from 'react-router-dom'
-import { Check, Filter, Lock, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { Calendar, Check, Filter, LayoutDashboard, Lock, Package, Pencil, Plus, Search, SearchCheck, Settings, Table2, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
 import { Pagination } from '../components/ui/pagination'
 import { usePagination } from '../hooks/usePagination'
+import BreakdownMonitorDialog from '../components/BreakdownMonitorDialog'
+import SparesRequestDialog from '../components/SparesRequestDialog'
+import RcaAnalysisManager from '../components/RcaAnalysisManager'
 
 type Equipment = { id: number; equipment_name?: string; cell_id?: number; equipment_type_id?: number }
 type SubUnit = { id: number; sub_unit_name?: string; equipment_type_id?: number }
@@ -77,6 +80,7 @@ export default function BreakdownEntryPage() {
   const [breakdowns, setBreakdowns] = useState<Breakdown[]>([])
   const [equipment, setEquipment] = useState<Equipment[]>([])
   const [subUnits, setSubUnits] = useState<SubUnit[]>([])
+  const [scopedSubUnits, setScopedSubUnits] = useState<SubUnit[]>([])
   const [failureAreas, setFailureAreas] = useState<FailureArea[]>([])
   const [failureTypes, setFailureTypes] = useState<FailureType[]>([])
   const [rootCauses, setRootCauses] = useState<RootCause[]>([])
@@ -85,6 +89,10 @@ export default function BreakdownEntryPage() {
   const [statuses, setStatuses] = useState<Status[]>([])
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'grid'>('grid')
+  const [monitorEntity, setMonitorEntity] = useState<Breakdown | null>(null)
+  const [sparesEntity, setSparesEntity] = useState<Breakdown | null>(null)
+  const [rcaEntity, setRcaEntity] = useState<Breakdown | null>(null)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
@@ -137,7 +145,7 @@ export default function BreakdownEntryPage() {
   const loadBreakdowns = async (search: string, f: typeof filters) => {
     setLoading(true)
     try {
-      const res = await apiFetch(`/api/masters/breakdowns${buildQuery(search, f)}`)
+      const res = await apiFetch(`/api/breakdowns${buildQuery(search, f)}`)
       setBreakdowns(await res.json())
     } catch (error) {
       setBreakdowns([])
@@ -168,7 +176,7 @@ export default function BreakdownEntryPage() {
 
   const openEdit = async (item: Breakdown) => {
     try {
-      const res = await apiFetch(`/api/masters/breakdowns/${item.id}`)
+      const res = await apiFetch(`/api/breakdowns/${item.id}`)
       const full = await res.json()
       setEditingId(full.Break_Down_Id)
       const loaded = {
@@ -246,7 +254,7 @@ export default function BreakdownEntryPage() {
     }
 
     const isCreate = !editingId
-    const url = editingId ? `/api/masters/breakdowns/${editingId}` : '/api/masters/breakdowns'
+    const url = editingId ? `/api/breakdowns/${editingId}` : '/api/breakdowns'
     const method = editingId ? 'PUT' : 'POST'
 
     try {
@@ -280,7 +288,7 @@ export default function BreakdownEntryPage() {
 
   const handleDelete = async (id: number) => {
     try {
-      const response = await apiFetch(`/api/masters/breakdowns/${id}`, { method: 'DELETE' })
+      const response = await apiFetch(`/api/breakdowns/${id}`, { method: 'DELETE' })
       if (!response.ok) {
         setMessage('Unable to delete breakdown entry')
         return
@@ -292,12 +300,22 @@ export default function BreakdownEntryPage() {
     }
   }
 
-  const filteredSubUnits = form.equipment_id
-    ? subUnits.filter((s) => {
-        const eq = equipment.find((e) => String(e.id) === form.equipment_id)
-        return !eq?.equipment_type_id || s.equipment_type_id === eq.equipment_type_id
-      })
-    : subUnits
+  // Breakdown_Entry.php's Get_Equipment_Subunit() scopes to the SPECIFIC equipment's own
+  // configured sub-unit list (M_PP_Equipments.Equipment_SubUnits), not equipment-type matching —
+  // the backend now does this lookup directly (equipmentSubUnits.js's ?equipment_id= filter).
+  useEffect(() => {
+    if (!form.equipment_id) {
+      setScopedSubUnits(subUnits)
+      return
+    }
+    let cancelled = false
+    apiFetch(`/api/masters/equipment-subunits?equipment_id=${form.equipment_id}`)
+      .then((res) => res.json())
+      .then((data) => { if (!cancelled) setScopedSubUnits(data) })
+      .catch(() => { if (!cancelled) setScopedSubUnits([]) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.equipment_id])
 
   const filteredFailureTypes = form.fault_structure_id
     ? failureTypes.filter((t) => String(t.failure_area_id) === form.fault_structure_id)
@@ -328,7 +346,7 @@ export default function BreakdownEntryPage() {
     setFilterDialogOpen(false)
   }
 
-  const { page, setPage, totalPages, pageItems, total, pageSize } = usePagination(breakdowns, 25)
+  const { page, setPage, totalPages, pageItems, total, pageSize, setPageSize } = usePagination(breakdowns, 25)
 
   return (
     <div className="space-y-6">
@@ -337,81 +355,113 @@ export default function BreakdownEntryPage() {
           <h1 className="text-2xl font-semibold">Breakdown Entry</h1>
           <p className="text-sm text-slate-500">Log and track equipment breakdowns from report through hand-over.</p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={openFilters} className="relative flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
-            <Filter size={16} />
-            Filter
-            {activeFilterCount ? (
-              <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-xs text-white">
-                {activeFilterCount}
-              </span>
-            ) : null}
-          </button>
-          <Link to="/masters/maintenance/setup" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
-            <Settings size={16} />
-            Setup
-          </Link>
-          <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
-            <Plus size={16} />
-            New Breakdown
-          </button>
-        </div>
+        {activeTab === 'grid' ? (
+          <div className="flex gap-2">
+            <button onClick={openFilters} className="relative flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
+              <Filter size={16} />
+              Filter
+              {activeFilterCount ? (
+                <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-xs text-white">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </button>
+            <Link to="/masters/maintenance/setup" className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700">
+              <Settings size={16} />
+              Setup
+            </Link>
+            <button onClick={openCreate} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+              <Plus size={16} />
+              New Breakdown
+            </button>
+          </div>
+        ) : null}
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
-          <Search size={16} className="text-slate-400" />
-          <input
-            className="w-full outline-none"
-            placeholder="Search by equipment, memo no, or problem description"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-        {loading ? (
-          <p className="text-sm text-slate-500">Loading...</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-left text-slate-500">
-                  <th className="px-3 py-2">Memo No</th>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">Equipment</th>
-                  <th className="px-3 py-2">Fault</th>
-                  <th className="px-3 py-2">Down Time (min)</th>
-                  <th className="px-3 py-2">Stage</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageItems.length ? pageItems.map((item) => (
-                  <tr key={item.id} className="border-b border-slate-100">
-                    <td className="px-3 py-2">{item.memo_no ?? '-'}</td>
-                    <td className="px-3 py-2">{item.memo_date ? item.memo_date.slice(0, 10) : '-'}</td>
-                    <td className="px-3 py-2">{item.equipment_name || '-'}</td>
-                    <td className="px-3 py-2">{item.failure_type_code || item.failure_area_code || '-'}</td>
-                    <td className="px-3 py-2">{item.down_time_mins ?? '-'}</td>
-                    <td className="px-3 py-2">{item.stage || '-'}</td>
-                    <td className="px-3 py-2">{item.status_name || '-'}</td>
-                    <td className="px-3 py-2">
-                      <div className="flex gap-2">
-                        <button onClick={() => openEdit(item)} className="rounded bg-slate-100 p-2"><Pencil size={14} /></button>
-                        <button onClick={() => handleDelete(item.id)} className="rounded bg-red-50 p-2 text-red-600"><Trash2 size={14} /></button>
-                      </div>
-                    </td>
-                  </tr>
-                )) : (
-                  <tr><td colSpan={8} className="px-3 py-4 text-slate-500">No breakdown entries found.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
-        {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
+      <div className="flex w-fit gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+        <button
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <LayoutDashboard size={15} />
+          Dashboard
+        </button>
+        <button
+          onClick={() => setActiveTab('grid')}
+          className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium ${
+            activeTab === 'grid' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <Table2 size={15} />
+          Grid Data
+        </button>
       </div>
+
+      {activeTab === 'dashboard' ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <p className="text-sm text-slate-500">Dashboard content coming soon.</p>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+            <Search size={16} className="text-slate-400" />
+            <input
+              className="w-full outline-none"
+              placeholder="Search by equipment, memo no, or problem description"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          {loading ? (
+            <p className="text-sm text-slate-500">Loading...</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-left text-slate-500">
+                    <th className="px-3 py-2">Memo No</th>
+                    <th className="px-3 py-2">Date</th>
+                    <th className="px-3 py-2">Equipment</th>
+                    <th className="px-3 py-2">Fault</th>
+                    <th className="px-3 py-2">Down Time (min)</th>
+                    <th className="px-3 py-2">Stage</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageItems.length ? pageItems.map((item) => (
+                    <tr key={item.id} className="border-b border-slate-100">
+                      <td className="px-3 py-2">{item.memo_no ?? '-'}</td>
+                      <td className="px-3 py-2">{item.memo_date ? item.memo_date.slice(0, 10) : '-'}</td>
+                      <td className="px-3 py-2">{item.equipment_name || '-'}</td>
+                      <td className="px-3 py-2">{item.failure_type_code || item.failure_area_code || '-'}</td>
+                      <td className="px-3 py-2">{item.down_time_mins ?? '-'}</td>
+                      <td className="px-3 py-2">{item.stage || '-'}</td>
+                      <td className="px-3 py-2">{item.status_name || '-'}</td>
+                      <td className="px-3 py-2">
+                        <div className="flex gap-2">
+                          <button onClick={() => openEdit(item)} className="rounded bg-slate-100 p-2"><Pencil size={14} /></button>
+                          <button onClick={() => setMonitorEntity(item)} className="rounded bg-slate-100 p-2" title="Schedule Follow-up"><Calendar size={14} /></button>
+                          <button onClick={() => setSparesEntity(item)} className="rounded bg-slate-100 p-2" title="Request Spares"><Package size={14} /></button>
+                          <button onClick={() => setRcaEntity(item)} className="rounded bg-slate-100 p-2" title="Root Cause Analysis"><SearchCheck size={14} /></button>
+                          <button onClick={() => handleDelete(item.id)} className="rounded bg-red-50 p-2 text-red-600"><Trash2 size={14} /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  )) : (
+                    <tr><td colSpan={8} className="px-3 py-4 text-slate-500">No breakdown entries found.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <Pagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
+          {message ? <p className="mt-3 text-sm text-slate-600">{message}</p> : null}
+        </div>
+      )}
 
       <Dialog open={filterDialogOpen} onOpenChange={setFilterDialogOpen}>
         <DialogContent>
@@ -504,7 +554,7 @@ export default function BreakdownEntryPage() {
                   <Field label="Equipment Sub-Unit">
                     <select required className="w-full rounded-lg border border-slate-200 px-3 py-2" value={form.equipment_sub_unit_id} onChange={(e) => setForm({ ...form, equipment_sub_unit_id: e.target.value })}>
                       <option value="">Select Sub-Unit</option>
-                      {filteredSubUnits.map((s) => <option key={s.id} value={s.id}>{s.sub_unit_name}</option>)}
+                      {scopedSubUnits.map((s) => <option key={s.id} value={s.id}>{s.sub_unit_name}</option>)}
                     </select>
                   </Field>
                   <Field label="Fault Structure">
@@ -701,6 +751,30 @@ export default function BreakdownEntryPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <BreakdownMonitorDialog
+        open={Boolean(monitorEntity)}
+        onOpenChange={(open) => { if (!open) setMonitorEntity(null) }}
+        breakdownId={monitorEntity?.id ?? null}
+        equipmentId={monitorEntity?.equipment_id ?? null}
+        cellId={equipment.find((e) => e.id === monitorEntity?.equipment_id)?.cell_id ?? null}
+        equipmentLabel={monitorEntity?.equipment_name || ''}
+      />
+
+      <SparesRequestDialog
+        open={Boolean(sparesEntity)}
+        onOpenChange={(open) => { if (!open) setSparesEntity(null) }}
+        breakdownId={sparesEntity?.id ?? null}
+        equipmentId={sparesEntity?.equipment_id ?? null}
+        equipmentLabel={sparesEntity?.equipment_name || ''}
+      />
+
+      <RcaAnalysisManager
+        open={Boolean(rcaEntity)}
+        onOpenChange={(open) => { if (!open) setRcaEntity(null) }}
+        breakdownId={rcaEntity?.id ?? null}
+        breakdownLabel={rcaEntity?.equipment_name || ''}
+      />
     </div>
   )
 }
